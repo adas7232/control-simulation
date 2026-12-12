@@ -415,7 +415,8 @@
     $('btnHelp').addEventListener('click', () => $('help').classList.add('show'));
     $('help').addEventListener('click', (e) => { if (e.target.id === 'help' || e.target.classList.contains('close')) $('help').classList.remove('show'); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('help').classList.remove('show'); });
-    loadExample(localStorage.getItem(LS.ex) || EXAMPLES[0].id);
+    const qEx = new URLSearchParams(location.search).get('ex');
+    loadExample(qEx || localStorage.getItem(LS.ex) || EXAMPLES[0].id);
   }
   init();
 })();
