@@ -24,7 +24,7 @@
     tf:         { name: 'Transfer Fcn', ins: 1, fields: { expr: '1/(s+1)' }, help: 'Any proper G(s), written as text like tf("…"); params() names work, e.g. K/(tau*s+1).' },
     integrator: { name: 'Integrator', ins: 1, fields: { k: 1 }, help: 'y = k·∫u dt, i.e. k/s.' },
     pid:        { name: 'PID', ins: 1, fields: { Kp: 1, Ki: 0, Kd: 0, Tf: 0.01 }, help: 'Kp + Ki/s + Kd·s/(Tf·s+1). Tf filters the derivative.' },
-    delay:      { name: 'Delay', ins: 1, fields: { T: 0.1 }, help: 'Dead time e^(−sT), approximated by a 3rd-order Padé.' },
+    delay:      { name: 'Delay', ins: 1, fields: { T: 0.1, n: 3 }, help: 'Dead time e^(−sT), approximated by a Padé of order n.' },
     sat:        { name: 'Saturation', ins: 1, fields: { lo: -1, hi: 1 }, help: 'Clamps the signal to [lo, hi]. Nonlinear: the simulation uses it; Bode / Nyquist / poles treat it as gain 1 (small signals).' },
     scope:      { name: 'Scope', ins: 1, outs: 0, fields: {}, help: 'Records its input. Its name is the signal name in D.tf(…, name) and in D.simulate() plots.' },
   };
@@ -68,7 +68,7 @@
       else if (b.type === 'tf') sys = C.toTF(v.expr, env);
       else if (b.type === 'integrator') sys = C.tf([v.k], [1, 0]);
       else if (b.type === 'pid') sys = C.pid(v.Kp, v.Ki, v.Kd, v.Tf);
-      else if (b.type === 'delay') sys = C.pade(v.T, 3);
+      else if (b.type === 'delay') sys = C.pade(v.T, Math.round(v.n) || 3);
       if (b.type === 'sum' && !/^[+-]+$/.test(v.signs)) throw new Error('block ' + id + ': signs must be made of + and −, e.g. "+-"');
       if (sys) {
         let r; try { r = C.tf2ss(sys); } catch (e) { throw new Error('block ' + id + ': ' + e.message); }
@@ -142,6 +142,8 @@
       },
       ode() { return toODE(nodes, nx); },
       scopes: nodes.filter((nd) => nd.type === 'scope').map((nd) => nd.id),
+      hasLoop: nodes.some((nd) => nd.type === 'sum' && nd.v.signs.includes('-') && nd.inputs.length > 1),
+      nonlinear: nodes.some((nd) => nd.type === 'sat'),
       sources: nodes.filter((nd) => nd.src).map((nd) => nd.id),
     };
     return D;
@@ -217,34 +219,41 @@
     const ws = wires.map((w) => "'" + (typeof w === 'string' ? w : wireText(w, blocks)) + "'");
     return 'diagram({\n' + lines.join('\n') + '\n}, [' + ws.join(', ') + '])';
   }
-  // find the first diagram( … ) call in a script: returns [start, end) of the whole call
-  function findCall(code) {
-    const re = /\bdiagram\s*\(/g; let m;
+  // every call name( … ) in a script that is not commented out (and not obj.name( … )):
+  // [{ start, end, args: [{ text, start, end }] }]
+  function findCalls(code, name) {
+    const re = new RegExp('(^|[^.\\w])' + name + '\\s*\\(', 'g'), out = []; let m;
     while ((m = re.exec(code))) {
-      const lineStart = code.lastIndexOf('\n', m.index) + 1;
-      if (/\/\//.test(code.slice(lineStart, m.index))) continue; // commented out
-      let depth = 0, i = m.index + m[0].length - 1, q = null;
+      const start = m.index + m[1].length, lineStart = code.lastIndexOf('\n', start) + 1;
+      if (/\/\//.test(code.slice(lineStart, start))) continue; // commented out
+      let depth = 0, i = m.index + m[0].length - 1, q = null, argStart = i + 1; const args = [];
       for (; i < code.length; i++) {
         const ch = code[i];
         if (q) { if (ch === '\\') i++; else if (ch === q) q = null; continue; }
         if (ch === '"' || ch === "'" || ch === '`') q = ch;
-        else if (ch === '(') depth++;
-        else if (ch === ')') { depth--; if (depth === 0) return [m.index, i + 1]; }
+        else if (ch === '(' || ch === '[' || ch === '{') depth++;
+        else if (ch === ',' && depth === 1) { args.push({ text: code.slice(argStart, i).trim(), start: argStart, end: i }); argStart = i + 1; }
+        else if (ch === ')' || ch === ']' || ch === '}') {
+          depth--;
+          if (depth === 0) { if (code.slice(argStart, i).trim()) args.push({ text: code.slice(argStart, i).trim(), start: argStart, end: i }); out.push({ start, end: i + 1, args }); break; }
+        }
       }
     }
-    return null;
+    return out;
   }
+  function findCall(code, name) { const c = findCalls(code, name || 'diagram')[0]; return c ? [c.start, c.end] : null; }
 
   // ---------------- editor (browser) ----------------
   const SVGNS = 'http://www.w3.org/2000/svg';
-  const AUTO_ID = { step: 'r', sine: 'w', sum: 'e', gain: 'K', tf: 'G', integrator: 'I', pid: 'C', delay: 'dly', sat: 'u', scope: 'y' };
+  const AUTO_ID = { step: 'r', sine: 'w', sum: 'e', gain: 'gain', tf: 'G', integrator: 'I', pid: 'C', delay: 'dly', sat: 'u', scope: 'y' };
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   class Editor {
     constructor(host, opts) {
       this.host = host; this.opts = opts; this.blocks = null; this.wires = []; this.sel = null; this.sig = '';
       host.innerHTML = `<div class="dg-pal">${Object.keys(TYPES).map((t) => `<button data-add="${t}" title="${esc(TYPES[t].help.replace(/<[^>]+>/g, ''))}">${TYPES[t].name}</button>`).join('')}</div>
-        <div class="dg-empty" hidden><p>This script has no block diagram.</p><button class="btn2 dg-addfirst">＋ Add a block diagram to this script</button></div>
+        <div class="dg-banner" hidden></div>
+        <div class="dg-empty" hidden><p class="dg-msg"></p><button class="btn2 dg-addfirst">＋ New block-diagram model</button></div>
         <svg class="dgsvg" tabindex="0"><defs><marker id="dgArrow" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><polygon points="0 0,9 3.5,0 7" fill="#334155"/></marker></defs><g class="dg-wires"></g><g class="dg-blocks"></g><path class="dg-temp" d=""/></svg>
         <div class="dg-props"></div>`;
       this.svg = host.querySelector('svg'); this.gW = host.querySelector('.dg-wires'); this.gB = host.querySelector('.dg-blocks'); this.temp = host.querySelector('.dg-temp');
@@ -256,8 +265,12 @@
       this.props.addEventListener('change', (e) => this.propChange(e));
       this.props.addEventListener('click', (e) => { if (e.target.dataset.del) this.removeSel(); });
     }
-    setSpec(spec) {
-      const sig = spec ? JSON.stringify([spec.blocks, spec.wires]) : '';
+    // spec = { blocks, wires } or null. opts: { labels: {name: text}, preview: 'html', message: 'html' }
+    setSpec(spec, opts = {}) {
+      this.labels = opts.labels || {};
+      const ban = this.host.querySelector('.dg-banner'); ban.hidden = !opts.preview; ban.innerHTML = opts.preview || '';
+      this.host.querySelector('.dg-msg').innerHTML = opts.message || '';
+      const sig = spec ? JSON.stringify([spec.blocks, spec.wires, this.labels, !!opts.preview]) : '';
       this.host.querySelector('.dg-empty').hidden = !!spec;
       this.svg.style.display = spec ? '' : 'none'; this.host.querySelector('.dg-pal').style.display = spec ? '' : 'none';
       if (!spec) { this.blocks = null; this.props.innerHTML = ''; this.sig = ''; return; }
@@ -272,11 +285,12 @@
       this.render(true);
     }
     vals(b) { return Object.assign({}, (TYPES[b.type] || { fields: {} }).fields, b); }
+    tfText(b) { const e = String(this.vals(b).expr); return this.labels[e] || e; } // a linked script system shows its formula
     geom(id) {
       const b = this.blocks[id], [cx, cy] = b.pos, t = b.type;
       if (t === 'sum') return { cx, cy, w: 30, h: 30, r: 15 };
       let w = 76;
-      if (t === 'tf') w = Math.max(76, String(this.vals(b).expr).length * 7 + 16);
+      if (t === 'tf') w = Math.max(76, this.tfText(b).length * 7 + 16);
       if (t === 'scope') w = 52; if (t === 'gain') w = 60; if (t === 'pid') w = 70;
       return { cx, cy, w, h: 42 };
     }
@@ -312,7 +326,7 @@
         case 'step': return `<polyline class="ico" points="${x - 20},${y + 9} ${x - 4},${y + 9} ${x - 4},${y - 9} ${x + 20},${y - 9}"/>`;
         case 'sine': { let p = ''; for (let k = 0; k <= 24; k++) p += `${x - 24 + 2 * k},${y - 10 * Math.sin(k / 24 * 2 * Math.PI)} `; return `<polyline class="ico" points="${p}"/>`; }
         case 'gain': return txt(v.k, 'class="mono"');
-        case 'tf': return txt(v.expr, 'class="mono"');
+        case 'tf': return txt(this.tfText(b), 'class="mono"');
         case 'integrator': return txt((v.k === 1 ? '1' : v.k) + '/s', 'class="mono"');
         case 'pid': return txt('PID', 'class="b"');
         case 'delay': return txt('e⁻ˢᵀ', 'class="mono"');
@@ -334,7 +348,7 @@
       // blocks
       this.gB.innerHTML = ids.map((id) => {
         const b = B[id], g = this.geom(id), on = this.sel && this.sel.kind === 'block' && this.sel.id === id, T = TYPES[b.type];
-        const tip = esc((T ? T.name : b.type) + ' ' + id + ': ' + Object.keys(T ? T.fields : {}).map((f) => f + ' = ' + this.vals(b)[f]).join(', '));
+        const tip = esc((T ? T.name : b.type) + ' ' + id + ': ' + Object.keys(T ? T.fields : {}).map((f) => f + ' = ' + this.vals(b)[f] + (f === 'expr' && this.labels[this.vals(b)[f]] ? ' = ' + this.labels[this.vals(b)[f]] : '')).join(', '));
         let shape;
         if (b.type === 'sum') shape = `<circle cx="${g.cx}" cy="${g.cy}" r="${g.r}" class="blk${on ? ' on' : ''}"/>`;
         else if (b.type === 'gain') shape = `<polygon points="${g.cx - g.w / 2},${g.cy - g.h / 2} ${g.cx + g.w / 2},${g.cy} ${g.cx - g.w / 2},${g.cy + g.h / 2}" class="blk${on ? ' on' : ''}"/>`;
@@ -358,7 +372,7 @@
       let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
       ids.forEach((id) => { const g = this.geom(id); x0 = Math.min(x0, g.cx - g.w / 2 - 30); x1 = Math.max(x1, g.cx + g.w / 2 + 30); y0 = Math.min(y0, g.cy - g.h / 2 - 50); y1 = Math.max(y1, g.cy + g.h / 2 + 62); });
       if (!ids.length) { x0 = 0; x1 = 600; y0 = 0; y1 = 240; }
-      const w = Math.max(x1 - x0, 520), h = Math.max(y1 - y0, 200), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      const w = Math.max(x1 - x0, 420), h = Math.max(y1 - y0, 170), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
       this.svg.setAttribute('viewBox', `${cx - w / 2} ${cy - h / 2} ${w} ${h}`);
     }
     pt(e) { const p = this.svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(this.svg.getScreenCTM().inverse()); }
@@ -396,12 +410,13 @@
     }
     renderProps() {
       const s = this.sel;
-      if (!s) { this.props.innerHTML = '<span class="hint">Click a block to edit it. Drag blocks to move them; drag from a block\'s right dot to another block to connect. Values can be numbers or <code>params()</code> names like <code>Kp</code>.</span>'; return; }
-      if (s.kind === 'wire') { const w = this.wires[s.i]; this.props.innerHTML = `<b>Wire</b> ${esc(w.from)} → ${esc(w.to)} (input ${w.port}) <button class="btn2" data-del="1">Delete wire</button> <span class="hint">or press Delete</span>`; return; }
+      if (!s) { this.props.innerHTML = '<span class="hint">Click a block to edit it. Drag blocks to move them; drag from a block\'s right dot to another block to connect. <b>Select a wire, then click a block button above, to insert that block into the wire.</b> Values can be numbers or <code>params()</code> names like <code>Kp</code>.</span>'; return; }
+      if (s.kind === 'wire') { const w = this.wires[s.i]; this.props.innerHTML = `<b>Wire</b> ${esc(w.from)} → ${esc(w.to)} (input ${w.port}) <button class="btn2" data-del="1">Delete wire</button> <span class="hint">Delete key also works. Click a block button above to insert it into this wire.</span>`; return; }
       const b = this.blocks[s.id], T = TYPES[b.type] || { name: b.type, fields: {}, help: '' }, v = this.vals(b);
       this.props.innerHTML = `<div class="dg-ph"><b>${esc(T.name)}</b> <span class="hint">${T.help}</span></div><div class="dg-fields">
         <label>name <input data-f="__name" value="${esc(s.id)}"></label>` +
-        Object.keys(T.fields).map((f) => `<label>${f} <input data-f="${f}" value="${esc(v[f])}"${f === 'expr' ? ' class="wide"' : ''}></label>`).join('') +
+        Object.keys(T.fields).map((f) => `<label>${f} <input data-f="${f}" value="${esc(v[f])}"${f === 'expr' ? ' class="wide"' : ''}></label>` +
+          (f === 'expr' && this.labels[v[f]] ? `<span class="hint">= ${esc(this.labels[v[f]])} (defined in the script)</span>` : '')).join('') +
         `<button class="btn2 danger" data-del="1">Delete block</button></div>`;
     }
     propChange(e) {
@@ -425,6 +440,18 @@
       let x = 70, y = 70;
       if (ids.length) { const xs = ids.map((i) => this.blocks[i].pos[0]), ys = ids.map((i) => this.blocks[i].pos[1]); x = Math.max(...xs) + 120; y = Math.min(...ys); }
       const b = { type }; for (const f in TYPES[type].fields) b[f] = TYPES[type].fields[f]; b.pos = [x, y];
+      const sw = this.sel && this.sel.kind === 'wire' ? this.wires[this.sel.i] : null;
+      if (sw && TYPES[type].ins !== 0 && TYPES[type].outs !== 0 && this.blocks[sw.from] && this.blocks[sw.to]) {
+        // insert into the selected wire: from → new → to, and make room to the right
+        const src = this.blocks[sw.from].pos, dst = this.blocks[sw.to].pos;
+        if (dst[0] > src[0]) {
+          this.blocks[id] = b; const wNew = this.geom(id).w; delete this.blocks[id];
+          const left = dst[0] - this.geom(sw.to).w / 2, shift = Math.ceil((wNew + 50) / 10) * 10;
+          for (const k in this.blocks) if (this.blocks[k].pos[0] >= dst[0]) this.blocks[k].pos[0] += shift;
+          b.pos = [Math.round((left + 25 + wNew / 2) / 10) * 10, src[1]];
+        } else b.pos = [Math.round((src[0] + dst[0]) / 20) * 10, Math.max(src[1], dst[1]) + 60];
+        this.wires.splice(this.sel.i, 1, { from: sw.from, to: id, port: 1 }, { from: id, to: sw.to, port: sw.port });
+      }
       this.blocks[id] = b; this.sel = { kind: 'block', id }; this.commit();
     }
     removeSel() {
@@ -441,7 +468,7 @@
     }
   }
 
-  const Diagram = { TYPES, build, serialize, findCall, parseWire, nIns, Editor };
+  const Diagram = { TYPES, build, serialize, findCall, findCalls, parseWire, nIns, Editor };
   G.Diagram = Diagram;
   if (typeof module !== 'undefined') module.exports = Diagram;
 })(typeof window !== 'undefined' ? window : globalThis);

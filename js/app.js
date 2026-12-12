@@ -32,6 +32,17 @@
     pz: new Plot($('pPZ'), { equal: true, zoom: 'xy', xlabel: 'σ (Re s)', ylabel: 'jω', hover: pzHover }),
   };
 
+  // ---------------- provenance: how a linear system was built (so the Diagram tab can draw it) ----------------
+  // G.mul(H) remembers its factors; tf / pid / pade results remember their call.
+  const tfMul = C.TF.prototype.mul;
+  C.TF.prototype.mul = function (o) {
+    const r = tfMul.call(this, o);
+    r._chain = (this._chain || [this]).concat(o && o._chain ? o._chain : [o]);
+    return r;
+  };
+  const NUM_RE = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
+  const polyText = (p) => p.map((c, i) => { const k = p.length - 1 - i; return '(' + c + ')' + (k ? '*s^' + k : ''); }).join(' + ');
+
   // ---------------- script API ----------------
   function buildApi() {
     const api = {
@@ -48,17 +59,37 @@
         Object.assign(run.env, out); C.setEnv(run.env);
         return out;
       },
-      tf: C.tf, ss: C.ss, zpk: C.zpk, pid: C.pid, pade: C.pade, series: C.series, parallel: C.parallel,
+      tf(a, b, c) {
+        const r = C.tf(a, b, c);
+        if (typeof a === 'string' && b === undefined) r._src = { kind: 'tf', text: a };
+        else if (Array.isArray(a) && Array.isArray(b)) r._src = { kind: 'tf', text: '(' + polyText(a) + ') / (' + polyText(b) + ')' };
+        return r;
+      },
+      pid(...a) { const r = C.pid(...a); r._src = { kind: 'pid', idx: run.calls.pid++, nums: a }; return r; },
+      pade(...a) { const r = C.pade(...a); r._src = { kind: 'delay', idx: run.calls.pade++, nums: a }; return r; },
+      ss: C.ss, zpk: C.zpk, series: C.series, parallel: C.parallel,
       feedback: C.feedback, minreal: C.minreal, place: C.place, ode: C.ode, stepAt: C.stepAt, linearize: C.linearize,
       poles: (s) => C.toTF(s).poles(), zeros: (s) => C.toTF(s).zeros(), dcgain: (s) => C.toTF(s).dcgain(),
-      analyze(L, opts = {}) { run.analysis = Object.assign({ L: C.toTF(L), loop: true }, opts); if (opts.closedLoop) run.analysis.T = C.toTF(opts.closedLoop); },
+      analyze(L, opts = {}) {
+        run.nAnalyze++;
+        run.analysis = Object.assign({ L: C.toTF(L), loop: true }, opts, { Lraw: L, userOpts: opts });
+        if (opts.closedLoop) run.analysis.T = C.toTF(opts.closedLoop);
+      },
       step(sys, label, opts = {}) { run.extraSteps.push({ sys: C.toTF(sys), label: label || 'step ' + (run.extraSteps.length + 1), opts }); },
       bode(sys, label) { run.extraBodes.push({ sys: C.toTF(sys), label: label || 'bode ' + (run.extraBodes.length + 1) }); },
       simulate(sys, opts = {}) { const r = C.integrate(sys, opts); run.sims.push({ r, opts }); return r; },
       solve(sys, opts = {}) { return C.integrate(sys, opts); },   // same as simulate, but no plot (for sweeps)
-      diagram(blocks, wires) {   // block diagram; the Diagram tab edits this call
-        if (!run.diagram) run.diagram = { blocks, wires: wires || [] };
-        const D = Diagram.build(blocks, wires, run.env);
+      diagram(blocks, wires, systems) {   // block diagram; the Diagram tab edits this call
+        // systems: script variables a Transfer Fcn block may name, e.g. { G } with expr: 'G'
+        if (!run.diagram) run.diagram = { blocks, wires: wires || [], labels: sysLabels(systems) };
+        const D = Diagram.build(blocks, wires, Object.assign({}, run.env, systems || {}));
+        D.analyze = (opts = {}) => {   // the analysis follows the drawing
+          const src = D.sources[0], out = D.scopes[0];
+          if (!src || !out) throw new Error('D.analyze(): the diagram needs a Step (input) and a Scope (output)');
+          if (D.hasLoop) api.analyze(D.loop(), Object.assign({ stepSys: D.tf(src, out), stepLabel: src + ' → ' + out + ' (closed loop)', stepMetrics: 'tracking' }, opts));
+          else api.analyze(D.tf(src, out), Object.assign({ loop: false, stepLabel: src + ' → ' + out }, opts));
+          if (D.nonlinear || D.sources.length > 1) D.simulate();
+        };
         D.simulate = (opts = {}) => api.simulate(D.ode(), Object.assign({ title: 'Block diagram — time simulation (saturation included)', plots: [D.sources.concat(D.scopes)] }, opts));
         D.solve = (opts = {}) => C.integrate(D.ode(), opts);
         return D;
@@ -82,7 +113,7 @@
 
   function execute() {
     const code = $('code').value;
-    run = { specs: [], env: {}, diagram: null, analysis: null, extraSteps: [], extraBodes: [], sims: [], log: [], error: null };
+    run = { specs: [], env: {}, diagram: null, calls: { pid: 0, pade: 0 }, nAnalyze: 0, analysis: null, extraSteps: [], extraBodes: [], sims: [], log: [], error: null };
     C.setEnv({});
     const t0 = performance.now();
     try {
@@ -94,10 +125,13 @@
       run.log.push({ kind: 'err', text: (m ? 'Line ' + (m[1] - 3) + ': ' : '') + e.message });
     }
     run.ms = performance.now() - t0;
+    if (run.nAnalyze > 1) run.log.push({ kind: 'warn', text: 'Note: analyze() ran ' + run.nAnalyze + ' times. The plots show only the LAST one.' });
     renderParams();
     if (run.analysis) { try { computeAnalysis(run.analysis); } catch (e) { run.log.push({ kind: 'err', text: 'Analysis: ' + e.message }); run.analysis = null; } }
     render();
-    if (run.diagram || !run.error) ui.editor.setSpec(run.diagram); // keep the drawing while the script has an error
+    if (run.diagram) ui.editor.setSpec(run.diagram, { labels: run.diagram.labels });
+    else if (!run.error) { const pv = modelToDiagram(code); ui.preview = pv && pv.spec ? pv : null; ui.editor.setSpec(pv && pv.spec, pv || {}); }
+    // (while the script has an error the last drawing stays)
     const ex = findModel(ui.exId);
     if (ex && ex.mine) { if (code !== ex.code) updateMyModel(ex.id, { code }); }
     else if (ex && code.trim() !== ex.code.trim()) localStorage.setItem(LS.code(ui.exId), code); else localStorage.removeItem(LS.code(ui.exId));
@@ -454,18 +488,83 @@
     const qEx = new URLSearchParams(location.search).get('ex');
     loadExample(qEx || localStorage.getItem(LS.ex) || EXAMPLES[0].id);
   }
+  // ---------------- script model → block diagram ----------------
+  function sysLabels(systems) {
+    const out = {};
+    for (const k in systems || {}) { const v = systems[k]; if (v && v._src && v._src.text) out[k] = v._src.text; else if (v && v.type) try { out[k] = C.toTF(v).toString(); } catch (e) { /* not a system */ } }
+    return out;
+  }
+  // Draws the system given to analyze(...) as blocks. Returns { spec, preview, link, analyzeCall } or { message }.
+  function modelToDiagram(code) {
+    const an = run.analysis;
+    if (!an) return { message: 'This script has no <code>analyze(…)</code> call yet, so there is no model to draw.' };
+    const extra = Object.keys(an.userOpts || {}).filter((k) => k !== 'loop');
+    const no = (why) => ({ message: 'This model ' + why + ', so it cannot be drawn as blocks here. Lesson 9 is a block-diagram model; <b>＋ New block-diagram model</b> starts your own.' });
+    if (extra.length) return no('uses analyze options (' + extra.join(', ') + ')');
+    const calls = Diagram.findCalls(code, 'analyze');
+    if (!calls.length) return no('is analyzed from a helper');
+    const texts = { pid: Diagram.findCalls(code, 'pid').map((c) => c.args.map((a) => a.text)), delay: Diagram.findCalls(code, 'pade').map((c) => c.args.map((a) => a.text)) };
+    const argOf = (src, k, def) => {
+      const t = texts[src.kind], v = t.length === run.calls[src.kind === 'delay' ? 'pade' : 'pid'] && t[src.idx] ? t[src.idx][k] : undefined;
+      if (v !== undefined) return NUM_RE.test(v) ? +v : v;
+      const n = src.nums[k]; if (n === undefined) return def;
+      return nameFor(n);
+    };
+    const frozen = [];
+    const nameFor = (n) => { const hits = Object.keys(run.env).filter((k) => run.env[k] === n); if (hits.length === 1) return hits[0]; frozen.push(n); return n; };
+    const link = {};   // block id -> script variable it refers to
+    const varOf = (obj) => { // the const in the script that holds this exact tf("…") text
+      const m = new RegExp('(?:const|let|var)\\s+([A-Za-z_]\\w*)\\s*=\\s*tf\\(\\s*["\'`]' + obj._src.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '["\'`]\\s*\\)').exec(code);
+      return m ? m[1] : null;
+    };
+    const L = an.Lraw, chain = (L && L._chain) || [L], items = [], systems = {};
+    for (const el of chain) {
+      if (typeof el === 'number') { items.push({ type: 'gain', k: nameFor(el) }); continue; }
+      if (typeof el === 'string') { items.push({ type: 'tf', expr: el }); continue; }
+      const src = el && el._src;
+      if (!src) return no('is built from ss(), linearize(), feedback() or nonlinear equations');
+      if (src.kind === 'tf') { const v = varOf(el); if (v) systems[v] = el; items.push(v ? { type: 'tf', expr: v, link: v } : { type: 'tf', expr: src.text }); }
+      else if (src.kind === 'pid') { const Kd = argOf(src, 2, 0); items.push({ type: 'pid', Kp: argOf(src, 0, 1), Ki: argOf(src, 1, 0), Kd, Tf: argOf(src, 3, 0.01) }); }
+      else if (src.kind === 'delay') items.push({ type: 'delay', T: argOf(src, 0, 0.1), n: argOf(src, 1, 3) });
+    }
+    // lay it out: r → (e) → blocks → y, feedback from the last block
+    const loop = an.loop !== false, blocks = {}, wires = [], used = {};
+    const idFor = (t, pref) => { let id = pref, k = 2; while (used[id] || blocks[id]) id = pref + k++; used[id] = 1; return id; };
+    let x = 50; const Y = 80;
+    blocks.r = { type: 'step', at: 0, size: 1, pos: [x, Y] }; let prev = 'r';
+    if (loop) { x += 90; blocks.e = { type: 'sum', signs: '+-', pos: [x, Y] }; wires.push('r>e.1'); prev = 'e'; x -= 20; }
+    let lastW = 0;
+    items.forEach((it) => {
+      const id = it.link || idFor(it.type, { pid: 'C', tf: 'G', gain: 'gain', delay: 'delay' }[it.type]);
+      const w = it.type === 'tf' ? Math.max(76, String(it.link ? systems[it.link]._src.text : it.expr).length * 7 + 16) : 76;
+      x += lastW / 2 + 50 + w / 2; lastW = w;
+      const b = Object.assign({}, it); delete b.link; b.pos = [Math.round(x / 10) * 10, Y];
+      if (it.link) link[id] = it.link;
+      blocks[id] = b; wires.push(prev + '>' + id); prev = id;
+    });
+    x += lastW / 2 + 70; blocks.y = { type: 'scope', pos: [Math.round(x / 10) * 10, Y] };
+    wires.push(prev + '>y'); if (loop) wires.push(prev + '>e.2');
+    const call = calls[calls.length - 1], line = code.slice(0, call.start).split('\n').length;
+    const linkNames = [...new Set(Object.values(link))];
+    return {
+      spec: { blocks, wires }, labels: sysLabels(systems), link: linkNames, analyzeCall: call,
+      preview: `<b>This is the model the script runs</b> (<code>${esc(code.slice(call.start, call.end))}</code>, line ${line}). ` +
+        `Change anything here, for example add a PID block, and the script switches to this diagram: a <code>diagram( … )</code> call replaces that analyze line.` +
+        (frozen.length ? ` Note: ${frozen.map((n) => fmt(n)).join(', ')} could not be matched to a slider, so ${frozen.length > 1 ? 'they stay numbers' : 'it stays a number'}.` : ''),
+    };
+  }
+
   // ---------------- Diagram tab: two-way sync with the diagram( … ) call in the script ----------------
   const DIAGRAM_SNIPPET = `
-// ---- block diagram: edit it in the Diagram tab, or here (both stay in sync) ----
+// The model is this block diagram: edit it in the Diagram tab or here, both stay in sync.
 const D = diagram({
   r: { type: 'step', at: 0, size: 1, pos: [60, 80] },
-  e: { type: 'sum', signs: '+-', pos: [160, 80] },
-  C: { type: 'pid', Kp: 2, Ki: 1, Kd: 0, Tf: 0.01, pos: [270, 80] },
-  G: { type: 'tf', expr: '1/(s*(s+1))', pos: [410, 80] },
-  y: { type: 'scope', pos: [540, 80] },
+  e: { type: 'sum', signs: '+-', pos: [150, 80] },
+  C: { type: 'pid', Kp: 2, Ki: 1, Kd: 0, Tf: 0.01, pos: [250, 80] },
+  G: { type: 'tf', expr: '1/(s*(s+1))', pos: [370, 80] },
+  y: { type: 'scope', pos: [480, 80] },
 }, ['r>e.1', 'e>C', 'C>G', 'G>y', 'G>e.2']);
-analyze(D.loop(), { stepSys: D.tf('r', 'y'), stepLabel: 'r → y', stepMetrics: 'tracking' });
-D.simulate({ T: 15 });
+D.analyze();   // follows the drawing: closed loop when a sum has a − input, else just r → y
 `;
   function setCode(text) {
     const code = $('code'), st = code.scrollTop;
@@ -476,10 +575,22 @@ D.simulate({ T: 15 });
   function initDiagram() {
     ui.editor = new Diagram.Editor($('diagram'), {
       onChange(callText) {
-        const code = $('code').value, span = Diagram.findCall(code);
-        if (span) setCode(code.slice(0, span[0]) + callText + code.slice(span[1]));
+        const code = $('code').value, call = Diagram.findCalls(code, 'diagram')[0];
+        if (call) { // replace blocks + wires, keep any third argument ({ G } links)
+          const keep = call.args.slice(2).map((a) => a.text);
+          setCode(code.slice(0, call.start) + (keep.length ? callText.replace(/\)$/, ', ' + keep.join(', ') + ')') : callText) + code.slice(call.end));
+          return;
+        }
+        const pv = ui.preview; if (!pv) return;
+        // first edit of the preview: the diagram becomes the model and replaces the analyze(…) line
+        const c = Diagram.findCalls(code, 'analyze').pop(); if (!c) return;
+        let end = c.end; const rest = /^[ \t]*;?[ \t]*(\/\/[^\n]*)?/.exec(code.slice(end)); end += rest[0].length;
+        const name = /\b(?:const|let|var)\s+(?:\{[^}]*\bD\b|D\b)/.test(code) ? 'BD' : 'D';
+        const sys = pv.link.length ? callText.replace(/\)$/, ', { ' + pv.link.join(', ') + ' })') : callText;
+        setCode(code.slice(0, c.start) + '// The model is now this block diagram: edit it in the Diagram tab or here, both stay in sync.\n' +
+          'const ' + name + ' = ' + sys + ';\n' + name + '.analyze();   // follows the drawing: closed loop when a sum has a − input' + code.slice(end));
       },
-      onAdd() { setCode($('code').value.replace(/\s*$/, '\n') + DIAGRAM_SNIPPET); },
+      onAdd() { openNewModel('diagram'); },
     });
   }
 
@@ -564,14 +675,14 @@ Built-in functions (no imports; Math functions like sqrt, sin, exp, PI are globa
 Comment every equation line with what it is (one short phrase).
 
 My system: <describe your system and controller here>`;
-  function openNewModel() {
+  function openNewModel(from) {
     $('nmName').value = ''; $('nmNotes').value = ''; $('nmPaste').value = '';
-    document.querySelector('input[name=nmFrom][value=blank]').checked = true;
+    document.querySelector('input[name=nmFrom][value=' + (from || 'blank') + ']').checked = true;
     $('newModel').classList.add('show'); $('nmName').focus();
   }
   function initNewModel() {
     $('aiPrompt').value = AI_PROMPT;
-    $('btnNew').addEventListener('click', openNewModel);
+    $('btnNew').addEventListener('click', () => openNewModel());
     $('nmPaste').addEventListener('input', () => { document.querySelector('input[name=nmFrom][value=paste]').checked = true; });
     $('btnCopyPrompt').addEventListener('click', () => {
       const ta = $('aiPrompt'), done = () => { $('btnCopyPrompt').textContent = 'Copied ✓'; setTimeout(() => ($('btnCopyPrompt').textContent = 'Copy prompt'), 1500); };
