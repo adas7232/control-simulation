@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ControlLab — code a model, see Bode / Nyquist / poles</title>
+<link rel="stylesheet" href="lab.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark">1/s</span><div><b>ControlLab</b><small>write the model → see every view at once</small></div></div>
+  <label class="exl">Lesson <select id="exSelect"></select></label>
+  <span id="edited" class="edited" title="You changed this example. Reset restores the original.">edited</span>
+  <button id="btnRun" class="btn primary" title="Ctrl+Enter">▶ Run</button>
+  <label class="chk" title="Re-run while you type"><input id="chkAuto" type="checkbox" checked> auto-run</label>
+  <button id="btnPin" class="btn" title="Freeze the current result as a grey dashed reference, then change something and compare">📌 Pin</button>
+  <span class="sp"></span>
+  <button id="btnSave" class="btn ghost" title="Download this script as a .js file">Save</button>
+  <button id="btnOpen" class="btn ghost" title="Load a .js script">Open</button>
+  <input id="fileOpen" type="file" accept=".js,.txt" hidden>
+  <button id="btnReset" class="btn ghost">Reset lesson</button>
+  <button id="btnHelp" class="btn ghost">API help</button>
+  <a class="btn ghost" href="block-sandbox/index.html" title="Gemini's block-diagram sandbox (parallel gensets, AVR)">Block sandbox ↗</a>
+</header>
+
+<div class="main">
+  <section class="left">
+    <details class="lesson" open>
+      <summary><span id="lessonTitle"></span></summary>
+      <div id="lesson"></div>
+    </details>
+    <div class="editor"><pre id="gutter" class="gutter"></pre><textarea id="code" spellcheck="false" wrap="off"></textarea></div>
+    <div class="params-card">
+      <div class="ph">Parameters <small>from <code>params()</code> — drag and watch every plot update</small></div>
+      <div id="params" class="params"></div>
+    </div>
+    <div id="console" class="console"></div>
+  </section>
+
+  <section class="right">
+    <div id="metrics" class="metrics"></div>
+    <div class="grid">
+      <div class="card">
+        <div class="card-h">Step response <span class="sub" id="stepSub"></span></div>
+        <div class="plot" id="pStep"></div>
+        <div class="note" id="stepNote"></div>
+      </div>
+      <div class="card">
+        <div class="card-h">Bode <span class="sub only-loop">open loop L(jω) — green: phase margin, red: gain margin</span></div>
+        <div class="plot half" id="pMag"></div>
+        <div class="plot half" id="pPh"></div>
+      </div>
+      <div class="card">
+        <div class="card-h">Nyquist <span class="sub">L(jω) in the complex plane — stay away from −1</span></div>
+        <div class="plot" id="pNyq"></div>
+        <div class="note" id="nyqNote"></div>
+      </div>
+      <div class="card">
+        <div class="card-h">s-plane
+          <span class="seg"><button id="btnLocus" class="on">Root locus</button><button id="btnPZ">Poles &amp; zeros</button></span>
+        </div>
+        <div class="plot" id="pPZ"></div>
+        <div class="note" id="pzNote"></div>
+      </div>
+    </div>
+    <div id="model" class="card model"></div>
+    <div id="sims"></div>
+  </section>
+</div>
+
+<div id="help" class="modal"><div class="sheet">
+  <button class="close btn ghost">✕</button>
+  <h2>Script API (plain JavaScript)</h2>
+  <p>The editor runs JavaScript. These helpers are built in; <code>Math</code> functions (<code>sqrt, exp, sin, PI</code> …) are available without <code>Math.</code></p>
+  <table>
+    <tr><th colspan="2">Parameters → sliders</th></tr>
+    <tr><td><code>const {K, tau} = params({ K: [2, 0, 10], tau: [0.5, 0.01, 5, 'time constant (s)'] })</code></td><td>[default, min, max, (step), 'description']. Every slider move re-runs the script.</td></tr>
+    <tr><th colspan="2">Build linear systems</th></tr>
+    <tr><td><code>tf("K/(tau*s+1)")</code></td><td>Write a transfer function as text. Names come from <code>params()</code>. Implicit multiply works: <code>"2s(s+1)"</code>.</td></tr>
+    <tr><td><code>tf([1, 2], [1, 3, 2])</code></td><td>Numerator / denominator coefficients, highest power first (like MATLAB).</td></tr>
+    <tr><td><code>tf("C*G/(1+C*G)", {C, G})</code></td><td>Combine existing systems inside a text expression.</td></tr>
+    <tr><td><code>ss(A, B, C, D)</code></td><td>State space (one input, one output). <code>B = [0, 1]</code> is a column, <code>C = [1, 0]</code> a row.</td></tr>
+    <tr><td><code>zpk([zeros], [poles], k)</code></td><td>From zeros, poles, gain. Complex roots: <code>{re:-1, im:2}</code> plus its conjugate.</td></tr>
+    <tr><td><code>pid(Kp, Ki, Kd, Tf)</code></td><td>Kp + Ki/s + Kd·s/(Tf·s+1). Tf defaults to 0.01 when Kd ≠ 0.</td></tr>
+    <tr><td><code>pade(T, n)</code></td><td>Rational approximation of a time delay e<sup>−sT</sup> (order n, default 3).</td></tr>
+    <tr><td><code>G.mul(H)  G.add(H)  G.sub(H)  G.div(H)</code></td><td>Series / parallel / etc. Numbers work too: <code>G.mul(2)</code>.</td></tr>
+    <tr><td><code>series(a,b,…)  parallel(a,b,…)  feedback(G, H=1, sign=-1)</code></td><td>Block algebra. <code>feedback</code> gives G/(1+GH).</td></tr>
+    <tr><td><code>minreal(G)</code></td><td>Cancel matching pole/zero pairs.</td></tr>
+    <tr><td><code>poles(G)  zeros(G)  dcgain(G)</code></td><td>Numbers you can print or use.</td></tr>
+    <tr><th colspan="2">Show it</th></tr>
+    <tr><td><code>analyze(L)</code></td><td>L is the <b>open loop</b> (controller × plant). Draws margins, Bode, Nyquist, root locus and the closed-loop step of L/(1+L).</td></tr>
+    <tr><td><code>analyze(G, {loop:false})</code></td><td>Just study G by itself: its step, Bode, poles. No feedback loop.</td></tr>
+    <tr><td><code>analyze(L, {closedLoop: T, tEnd: 10, w: [0.01, 100]})</code></td><td>Optional: your own T, step-plot length, frequency range.</td></tr>
+    <tr><td><code>step(G, 'label')   bode(G, 'label')</code></td><td>Overlay extra curves on the step / Bode plots.</td></tr>
+    <tr><td><code>print(x, …)</code></td><td>Write to the console under the editor (systems print as polynomials / matrices).</td></tr>
+    <tr><th colspan="2">Nonlinear differential equations</th></tr>
+    <tr><td><code>const sys = ode({ states:{x:0, v:0}, inputs:{F: stepAt(1, 0, 5)}, f:(t,x,u)=>({x: x.v, v: (u.F - k*x.x)/m}), outputs:(t,x,u)=>({pos:x.x}) })</code></td><td>Any set of ODEs. <code>x</code> and <code>u</code> are objects by name. <code>outputs</code> is optional (default: all states).</td></tr>
+    <tr><td><code>simulate(sys, {T: 10, dt: 0.001, title:'…', plots:[['pos','ref'],['v']]})</code></td><td>RK4 integration. <code>plots</code> groups signals into sub-plots; an entry <code>{x:'angle', y:'rate'}</code> draws a phase portrait (y against x) instead of a time plot. <code>solve(sys, opts)</code> does the same without plotting (for sweeps). Returns the data arrays.</td></tr>
+    <tr><td><code>stepAt(t0, before, after)</code></td><td>Input that jumps at t0.</td></tr>
+    <tr><td><code>simulate(sys, {T, animate: { world: [xmin, xmax, ymin, ymax], draw: (g, s, t) => { g.rect(s.x, 0, 0.2, 0.1) } }})</code></td><td>Animate the result. <code>s</code> holds every state and output at time t. <code>world</code> can also be a function <code>(s, t) =&gt; [...]</code> (camera that follows). Drawing in world units, y up: <code>g.line, g.rect(x,y,w,h), g.circle(x,y,r), g.poly(pts), g.spring, g.damper, g.arrow, g.ground, g.wall, g.text</code>; options <code>{color, fill, width, dash}</code>.</td></tr>
+    <tr><td><code>const K = place(A, B, [p1, p2, …])</code></td><td>State feedback u = −K·x that puts the closed-loop poles at p1…pn (Ackermann). Poles: numbers or <code>{re, im}</code> pairs.</td></tr>
+    <tr><td><code>analyze(L, {stepSys: T2, stepLabel: '…', stepMetrics: 'tracking'})</code></td><td>Show the step of another system (e.g. disturbance → output) in the step panel. Metrics: 'disturbance' (peak deviation, default) or 'tracking' (overshoot, undershoot).</td></tr>
+    <tr><td><code>linearize(sys, {input:'u', output:'w', x0:{…}, u0:{…}})</code></td><td>Numerical Jacobian at an operating point → <code>ss(A,B,C,D)</code>. This is the bridge from your nonlinear ODEs to Bode / Nyquist.</td></tr>
+  </table>
+  <h3>Plots</h3>
+  <p>Hover any plot for values. Scroll to zoom, drag to pan (Nyquist, s-plane), double-click to reset. <b>📌 Pin</b> freezes the current curves in grey so you can change a gain and compare.</p>
+  <h3>Getting new models</h3>
+  <p>Ask Claude Code in this folder, e.g. <i>"add a lesson for a DC motor speed loop"</i>. It writes the lesson and script into <code>js/examples.js</code>; reload the page.</p>
+</div></div>
+
+<script src="js/control.js"></script>
+<script src="js/plot.js"></script>
+<script src="js/anim.js"></script>
+<script src="js/examples.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

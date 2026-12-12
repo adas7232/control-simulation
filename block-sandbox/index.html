@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ControlLab — Block-by-Block ODE &amp; Genset Controls Sandbox</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Toolbar -->
+    <header class="toolbar">
+      <div class="brand">
+        <span class="brand-mark">1/s</span>
+        <div>
+          <div class="brand-title">ControlLab</div>
+          <div class="brand-sub">Block-by-Block ODE &amp; Parallel Genset Sandbox</div>
+        </div>
+      </div>
+
+      <div class="toolbar-group">
+        <label class="tb-label" for="presetSelect">Lesson / Model</label>
+        <select id="presetSelect" class="tb-select"></select>
+        <button id="btnResetPreset" class="btn btn-ghost" title="Reset current preset to default">Reset</button>
+      </div>
+
+      <div class="toolbar-group">
+        <label class="tb-label" for="simT">T (s)</label>
+        <input id="simT" type="number" class="tb-num" value="10" min="0.1" step="any">
+        <label class="tb-label" for="simDt">dt (s)</label>
+        <input id="simDt" type="number" class="tb-num" value="0.005" min="0.0001" step="any">
+        <button id="btnRun" class="btn btn-primary" title="Run simulation (Ctrl+Enter)">&#9654; Run</button>
+        <label class="tb-check" title="Overlay previous simulation run as dashed ghost curves">
+          <input id="chkGhost" type="checkbox" checked>
+          <span>Ghost Compare</span>
+        </label>
+      </div>
+
+      <div class="toolbar-group">
+        <button id="btnZoomOut" class="btn btn-ghost" title="Zoom out">-</button>
+        <span id="zoomLabel" class="zoom-label">100%</span>
+        <button id="btnZoomIn" class="btn btn-ghost" title="Zoom in">+</button>
+        <button id="btnFitView" class="btn btn-ghost" title="Fit diagram to view">Fit</button>
+      </div>
+
+      <div class="toolbar-group">
+        <button id="btnExport" class="btn btn-ghost" title="Download model JSON">Export</button>
+        <button id="btnImport" class="btn btn-ghost" title="Load model JSON">Import</button>
+        <input id="fileImport" type="file" accept=".json" hidden>
+      </div>
+    </header>
+
+    <!-- Main Workspace Row -->
+    <div class="workspace-row">
+      <!-- Left Sidebar: Lesson Guide + Block Palette -->
+      <aside id="leftSidebar" class="sidebar-left">
+        <section class="panel-card challenge-card">
+          <div class="panel-head">
+            <span id="challengeBadge" class="level-badge">Level 1</span>
+            <button id="btnToggleHints" class="btn-link">Show Hints</button>
+          </div>
+          <div id="challengeGoal" class="challenge-goal"></div>
+          <div class="predict-box">
+            <div class="predict-title">Predict Before Running</div>
+            <div id="challengePredict" class="predict-text"></div>
+          </div>
+          <ul id="challengeHints" class="hints-list hidden"></ul>
+        </section>
+
+        <section class="panel-card palette-card">
+          <div class="panel-head">
+            <span class="panel-title">Block Palette</span>
+            <span class="panel-hint">Click to add</span>
+          </div>
+          <div id="paletteContainer" class="palette-groups"></div>
+        </section>
+      </aside>
+
+      <!-- Center Block Diagram Canvas -->
+      <main class="canvas-pane">
+        <div id="statusBanner" class="status-banner hidden"></div>
+        <div id="canvasViewport" class="canvas-viewport">
+          <div id="canvasStage" class="canvas-stage">
+            <svg id="wireSvg" class="wire-svg">
+              <defs>
+                <marker id="arrowDefault" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                  <polygon points="0 0, 8 3, 0 6" fill="#64748b"></polygon>
+                </marker>
+                <marker id="arrowSelected" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                  <polygon points="0 0, 8 3, 0 6" fill="#2563eb"></polygon>
+                </marker>
+              </defs>
+              <g id="wireLayer"></g>
+              <path id="tempWire" class="temp-wire hidden" d=""></path>
+            </svg>
+            <div id="blockLayer" class="block-layer"></div>
+          </div>
+        </div>
+        <div class="canvas-footer">
+          <span>Wire: drag or click <b>Output &rarr; Input</b></span>
+          <span>Delete: <b>Del / Backspace</b></span>
+          <span>Run: <b>Ctrl + Enter</b></span>
+          <span id="wireHint" class="wire-hint"></span>
+        </div>
+      </main>
+
+      <!-- Right Panel: Inspector & ODEs / s-Plane -->
+      <aside class="sidebar-right">
+        <div class="tab-bar">
+          <button class="tab-btn active" data-tab="inspector">Inspector</button>
+          <button class="tab-btn" data-tab="analysis">ODEs &amp; s-Plane</button>
+        </div>
+
+        <div id="tabInspector" class="tab-content active">
+          <div id="inspectorBody" class="inspector-body"></div>
+        </div>
+
+        <div id="tabAnalysis" class="tab-content">
+          <div class="analysis-section">
+            <div class="section-title">s-Plane Closed-Loop Poles (at t<sub>end</sub>)</div>
+            <div class="splane-wrap">
+              <canvas id="splaneCanvas" width="310" height="220"></canvas>
+            </div>
+            <div id="polesTableWrap" class="poles-table-wrap"></div>
+          </div>
+          <div class="analysis-section">
+            <div class="section-title">Compiled System ODEs &amp; Algebra</div>
+            <div id="equationsList" class="equations-list"></div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Bottom Time-Domain Scope Dock -->
+    <section id="scopeDock" class="scope-dock">
+      <div class="scope-header">
+        <span class="scope-heading">Time-Domain Scopes</span>
+        <span id="scopeSummary" class="scope-summary">Press Run (Ctrl+Enter) to simulate</span>
+        <span id="cursorReadout" class="cursor-readout"></span>
+      </div>
+      <div id="scopeGrid" class="scope-grid"></div>
+    </section>
+  </div>
+
+  <script src="blocks.js"></script>
+  <script src="solver.js"></script>
+  <script src="presets.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
