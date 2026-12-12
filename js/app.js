@@ -139,7 +139,7 @@
     document.body.classList.toggle('no-analysis', !an);
     document.body.classList.toggle('open-only', !!an && an.loop === false);
     if (an) { renderMetrics(an); renderStep(an); renderBode(an); renderNyq(an); renderPZ(an); renderModel(an); }
-    else { $('metrics').innerHTML = '<div class="metric wide">No <code>analyze(L)</code> call in the script — only simulations are shown.</div>'; $('model').innerHTML = ''; }
+    else { $('metrics').innerHTML = '<div class="metric wide">No <code>analyze(L)</code> call in the script — only simulations are shown.</div>'; $('model').innerHTML = '<p class="hint">No <code>analyze(…)</code> call in this script, so there is no transfer function to show. The simulation plots are on the right.</p>'; }
     renderSims();
     ui.last = an;
   }
@@ -314,7 +314,7 @@
       return `<tr class="${p.re > 1e-9 ? 'rhp' : ''}"><td>${C.fmtC(p)}${p.im > 0 ? ' (pair)' : ''}</td><td>${fmt(wn, 3)}</td><td>${isFinite(z) ? fmt(z, 3) : '—'}</td><td>${p.re < -1e-9 ? fmt(-1 / p.re, 3) + ' s' : p.re > 1e-9 ? 'grows' : '∞'}</td></tr>`;
     }).join('') : '';
     const loop = an.loop !== false;
-    $('model').innerHTML = `<div class="card-h">Model — what the script built</div><div class="model-body">
+    $('model').innerHTML = `<div class="model-body">
       <div class="eqs">${loop ? frac('L(s)', an.L) + frac('T(s) = L/(1+L)', an.T) : frac('G(s)', an.L)}</div>
       <table class="ptab"><tr><th>root</th><th>ωn (rad/s)</th><th>ζ</th><th>time const.</th></tr>
       ${loop ? rows(an.olp, 'Open-loop poles of L') + rows(an.olz, 'Open-loop zeros of L') : ''}
@@ -415,7 +415,7 @@
     const sel = $('exSelect');
     fillSelect();
     sel.addEventListener('change', () => { if (sel.value === '__new') { sel.value = ui.exId; openNewModel(); } else loadExample(sel.value); });
-    initEditorPrefs(); initBig(); initNewModel(); initMyBar();
+    initEditorPrefs(); initBig(); initNewModel(); initMyBar(); initTabs();
     const code = $('code');
     code.addEventListener('input', () => { updateGutter(); if (!(findModel(ui.exId) || {}).mine) $('edited').style.display = 'inline'; if ($('chkAuto').checked) scheduleRun(700); });
     code.addEventListener('scroll', () => ($('gutter').scrollTop = code.scrollTop));
@@ -446,6 +446,18 @@
     const qEx = new URLSearchParams(location.search).get('ex');
     loadExample(qEx || localStorage.getItem(LS.ex) || EXAMPLES[0].id);
   }
+  // left top panel: Model / Lesson tabs, remembered
+  function setTab(t) {
+    document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
+    $('model').hidden = t !== 'model'; $('lesson').hidden = t !== 'lesson';
+    localStorage.setItem('clab.tab', t);
+  }
+  function initTabs() {
+    document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => { document.querySelector('.topcard').classList.remove('folded'); setTab(b.dataset.tab); }));
+    $('btnFold').addEventListener('click', () => { const f = document.querySelector('.topcard').classList.toggle('folded'); $('btnFold').textContent = f ? '▾' : '▴'; });
+    setTab(localStorage.getItem('clab.tab') || 'model');
+  }
+
   function fillSelect() {
     const sel = $('exSelect'); sel.innerHTML = '';
     const group = (label, list) => { const g = document.createElement('optgroup'); g.label = label; list.forEach((e) => { const o = document.createElement('option'); o.value = e.id; o.textContent = e.title; g.appendChild(o); }); sel.appendChild(g); };

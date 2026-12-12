@@ -26,20 +26,23 @@
 
 <div class="main">
   <section class="left">
-    <details class="lesson" open>
-      <summary><span id="lessonTitle"></span></summary>
-      <div id="lesson"></div>
-    </details>
+    <div class="topcard">
+      <div class="tophead"><b id="lessonTitle"></b>
+        <span class="seg tabs"><button data-tab="model" class="on" title="The transfer function and poles your script built">Model</button><button data-tab="lesson" title="Explanation, equations and exercises">Lesson</button></span>
+        <button id="btnFold" class="mini" title="Fold / unfold this panel">▴</button></div>
+      <div id="model" class="tabpane"></div>
+      <div id="lesson" class="tabpane" hidden></div>
+    </div>
     <div class="edbar"><b>Script</b> Font <button id="fsDown" class="mini" title="Smaller text">A−</button><span id="fsVal"></span><button id="fsUp" class="mini" title="Larger text">A+</button><button id="edTheme" class="mini" title="Switch editor between light and dark">Dark</button></div>
     <div class="editor" id="editor"><pre id="gutter" class="gutter"></pre><textarea id="code" spellcheck="false" wrap="off"></textarea></div>
+  </section>
+
+  <section class="right">
     <div class="params-card">
       <div class="ph">Parameters <small>from <code>params()</code> — drag and watch every plot update</small></div>
       <div id="params" class="params"></div>
     </div>
-    <div id="console" class="console"></div>
-  </section>
-
-  <section class="right">
+    <div class="out-card"><div class="ph">Output <small><code>print()</code> results and errors</small></div><div id="console" class="console"></div></div>
     <div id="metrics" class="metrics"></div>
     <div class="grid">
       <div class="card">
@@ -65,7 +68,6 @@
         <div class="note" id="pzNote"></div>
       </div>
     </div>
-    <div id="model" class="card model"></div>
     <div id="sims"></div>
   </section>
 </div>
