@@ -26,11 +26,12 @@
 
 <div class="main">
   <section class="left">
-    <div class="topcard">
+    <div class="topcard card">
       <div class="tophead"><b id="lessonTitle"></b>
-        <span class="seg tabs"><button data-tab="model" class="on" title="The transfer function and poles your script built">Model</button><button data-tab="lesson" title="Explanation, equations and exercises">Lesson</button></span>
-        <button id="btnFold" class="mini" title="Fold / unfold this panel">▴</button></div>
+        <span class="seg tabs"><button data-tab="model" class="on" title="The transfer function and poles your script built">Model</button><button data-tab="diagram" title="Simulink-style block diagram, kept in sync with the script">Diagram</button><button data-tab="lesson" title="Explanation, equations and exercises">Lesson</button></span>
+        <button id="btnFold" class="mini" title="Fold / unfold this panel">▴</button><button class="xbtn" title="Full screen (Esc to close)">⛶</button></div>
       <div id="model" class="tabpane"></div>
+      <div id="diagram" class="tabpane" hidden></div>
       <div id="lesson" class="tabpane" hidden></div>
     </div>
     <div class="edbar"><b>Script</b> Font <button id="fsDown" class="mini" title="Smaller text">A−</button><span id="fsVal"></span><button id="fsUp" class="mini" title="Larger text">A+</button><button id="edTheme" class="mini" title="Switch editor between light and dark">Dark</button></div>
@@ -104,6 +105,11 @@
     <tr><td><code>simulate(sys, {T, animate: { world: [xmin, xmax, ymin, ymax], draw: (g, s, t) => { g.rect(s.x, 0, 0.2, 0.1) } }})</code></td><td>Animate the result. <code>s</code> holds every state and output at time t. <code>world</code> can also be a function <code>(s, t) =&gt; [...]</code> (camera that follows). Drawing in world units, y up: <code>g.line, g.rect(x,y,w,h), g.circle(x,y,r), g.poly(pts), g.spring, g.damper, g.arrow, g.ground, g.wall, g.text</code>; options <code>{color, fill, width, dash}</code>.</td></tr>
     <tr><td><code>const K = place(A, B, [p1, p2, …])</code></td><td>State feedback u = −K·x that puts the closed-loop poles at p1…pn (Ackermann). Poles: numbers or <code>{re, im}</code> pairs.</td></tr>
     <tr><td><code>analyze(L, {stepSys: T2, stepLabel: '…', stepMetrics: 'tracking'})</code></td><td>Show the step of another system (e.g. disturbance → output) in the step panel. Metrics: 'disturbance' (peak deviation, default) or 'tracking' (overshoot, undershoot).</td></tr>
+    <tr><th colspan="2">Block diagrams (Diagram tab)</th></tr>
+    <tr><td><code>const D = diagram({ r: {type:'step'}, e: {type:'sum', signs:'+-'}, C: {type:'pid', Kp:'Kp'}, G: {type:'tf', expr:'1/(s+1)'}, y: {type:'scope'} }, ['r>e.1', 'e>C', 'C>G', 'G>y', 'G>e.2'])</code></td><td>Blocks plus wires (<code>'from>to.port'</code>). The Diagram tab draws it; dragging or editing there rewrites this call, and editing the text redraws the diagram. Block types: step, sine, sum, gain, tf, integrator, pid, delay, sat, scope.</td></tr>
+    <tr><td><code>D.loop()</code> &nbsp; <code>D.loop('C')</code></td><td>Open loop L(s) broken at a block's output (default: the first sum with a minus sign). Use it in <code>analyze(D.loop())</code>.</td></tr>
+    <tr><td><code>D.tf('r', 'y')</code></td><td>Transfer function from a block's output (usually a step) to a block or scope.</td></tr>
+    <tr><td><code>D.simulate({ T: 10, plots: [['r', 'y'], ['u']] })</code></td><td>Time simulation of the whole diagram, saturation included. Every block's output is a signal named after the block.</td></tr>
     <tr><td><code>linearize(sys, {input:'u', output:'w', x0:{…}, u0:{…}})</code></td><td>Numerical Jacobian at an operating point → <code>ss(A,B,C,D)</code>. This is the bridge from your nonlinear ODEs to Bode / Nyquist.</td></tr>
   </table>
   <h3>Plots</h3>
@@ -119,6 +125,7 @@
   <label class="fld">What is it? <small>(optional, shown above the script)</small> <input id="nmNotes" type="text" placeholder="e.g. PI speed control of a 1 kW DC motor"></label>
   <div class="fld">Start from
     <label><input type="radio" name="nmFrom" value="blank" checked> the empty template</label>
+    <label><input type="radio" name="nmFrom" value="diagram"> a block diagram (build it in the Diagram tab)</label>
     <label><input type="radio" name="nmFrom" value="current"> a copy of the current script</label>
     <label><input type="radio" name="nmFrom" value="paste"> a script from an AI (paste it below)</label>
   </div>
@@ -138,6 +145,7 @@
 <script src="js/control.js"></script>
 <script src="js/plot.js"></script>
 <script src="js/anim.js"></script>
+<script src="js/diagram.js"></script>
 <script src="js/examples.js"></script>
 <script src="js/app.js"></script>
 </body>

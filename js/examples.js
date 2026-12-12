@@ -540,8 +540,62 @@ analyze(Lin, { stepSys: Txr, stepLabel: 'cart position after a 1 m reference ste
     },
     // ------------------------------------------------------------------
     {
+      id: 'l9_diagram',
+      title: '9 · Block diagram: PI speed loop, actuator limit, load step',
+      lesson: `
+<p>The same loop you can write as equations, built Simulink-style from blocks. Open the <b>Diagram</b> tab (top left): drag blocks, connect them, click one to change its values. The <code>diagram( … )</code> call in the script changes with it, and editing that text redraws the diagram.</p>
+<p>The new thing here is the <b>Saturation</b> block, a real actuator limit (max motor current, max fuel). Bode, Nyquist and poles cannot see it; only the time simulation can.</p>
+<h4>Equations (what the blocks compute)</h4>
+<div class="math">e = r − y                          (sum e: speed error)
+v = Kp·e + Ki·∫e dt + Kd·ė           (PID block C: controller demand)
+u = min(umax, max(−umax, v))         (sat block u: actuator limit)
+τ·ẏ = −y + K·(u + d)                 (tf block G = K/(τs+1): plant, d = load)</div>
+<table><tr><th>Symbol</th><th>Meaning</th><th>Value</th><th>Effect</th></tr>
+<tr><td>Kp, Ki</td><td>PI gains</td><td>2, 4</td><td>Zero of the PI at s = −Ki/Kp</td></tr>
+<tr><td>umax</td><td>actuator limit</td><td>1.2</td><td>Kp·r = 2 is above it, so the controller saturates right after the step</td></tr>
+<tr><td>K, τ</td><td>plant gain, time constant</td><td>1, 0.5 s</td><td>Plant pole at −1/τ = −2</td></tr>
+<tr><td>dload</td><td>load step at t = 6 s</td><td>−0.15</td><td>Needs u = (r/K) − d = 1.15 to hold speed: just inside the limit</td></tr></table>
+<h4>What to notice</h4>
+<ul><li><b>Cancellation:</b> with Ki/Kp = 1/τ the PI zero sits on the plant pole, so L = K·Kp/(τs) and T = 4/(s+4): first order, no overshoot, 2 % settling ≈ 4 × 0.25 = 1 s (Model tab).</li>
+<li><b>Linear vs real:</b> the step panel ignores the limit. The simulation plot below does not: when C (the demand) is above umax, u is flat and the integrator keeps growing. That is <b>windup</b>: about 7 % overshoot, where the linear analysis predicts none.</li>
+<li><b>Disturbance:</b> the console prints d → y. It has a zero at s = 0, so a constant load gives zero steady error: that is the integrator's job.</li></ul>
+<div class="try"><b>Try:</b> (1) Set umax = 5: predict the overshoot now, then check. (2) Set dload = −0.5: the actuator would need u = 1.5 > umax. Predict the final speed (hint: u is stuck at 1.2, so y = K·(1.2 − 0.5)). (3) Change Ki to 8: the cancellation breaks. Where do the closed-loop poles go? (4) In the Diagram tab, delete the sat block and wire C straight to s2: the simulation now matches the linear step. (5) Add a Delay block before G with T = 0.2 and watch the phase margin.</div>`,
+      code: `// LESSON 9 — block diagram: PI speed loop with an actuator limit (windup) and a load step
+const { Kp, Ki, Kd, umax, K, tau, rstep, dload } = params({
+  Kp:    [2,    0,    10, 'proportional gain'],
+  Ki:    [4,    0,    20, 'integral gain (1/s)'],
+  Kd:    [0,    0,    1,  'derivative gain (s)'],
+  umax:  [1.2,  0.5,  5,  'actuator limit ±umax'],
+  K:     [1,    0.2,  5,  'plant DC gain'],
+  tau:   [0.5,  0.05, 3,  'plant time constant τ (s)'],
+  rstep: [1,    0,    3,  'speed reference step at t = 0.5 s'],
+  dload: [-0.15, -1,  1,  'load disturbance step at t = 6 s'],
+});
+
+// The diagram IS the model. Edit it in the Diagram tab (top left) and this text updates — or edit here.
+const D = diagram({
+  r: { type: 'step', at: 0.5, size: 'rstep', pos: [50, 80] },
+  e: { type: 'sum', signs: '+-', pos: [130, 80] },
+  C: { type: 'pid', Kp: 'Kp', Ki: 'Ki', Kd: 'Kd', Tf: 0.01, pos: [220, 80] },
+  u: { type: 'sat', lo: '-umax', hi: 'umax', pos: [310, 80] },
+  d: { type: 'step', at: 6, size: 'dload', pos: [310, 170] },
+  s2: { type: 'sum', signs: '++', pos: [390, 80] },
+  G: { type: 'tf', expr: 'K/(tau*s+1)', pos: [490, 80] },
+  y: { type: 'scope', pos: [590, 80] },
+}, ['r>e.1', 'e>C', 'C>u', 'u>s2.1', 'd>s2.2', 's2>G', 'G>y', 'G>e.2']);
+
+// Linear analysis: the saturation counts as gain 1 (small signals)
+analyze(D.loop(), { stepSys: D.tf('r', 'y'), stepLabel: 'r → y (linear: saturation ignored)', stepMetrics: 'tracking' });
+print('Disturbance path d → y:', D.tf('d', 'y'));
+
+// Time simulation: here the saturation is real. C = controller demand, u = what the actuator delivers.
+D.simulate({ T: 12, plots: [['r', 'y'], ['C', 'u']] });
+`,
+    },
+    // ------------------------------------------------------------------
+    {
       id: 'l7_blank',
-      title: '9 · Your own model (template)',
+      title: '10 · Your own model (template)',
       lesson: `
 <p>Start here for anything new. Three ways to describe a system — mix them freely:</p>
 <table><tr><th>You have…</th><th>Write</th></tr>

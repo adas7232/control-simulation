@@ -56,6 +56,13 @@
       bode(sys, label) { run.extraBodes.push({ sys: C.toTF(sys), label: label || 'bode ' + (run.extraBodes.length + 1) }); },
       simulate(sys, opts = {}) { const r = C.integrate(sys, opts); run.sims.push({ r, opts }); return r; },
       solve(sys, opts = {}) { return C.integrate(sys, opts); },   // same as simulate, but no plot (for sweeps)
+      diagram(blocks, wires) {   // block diagram; the Diagram tab edits this call
+        if (!run.diagram) run.diagram = { blocks, wires: wires || [] };
+        const D = Diagram.build(blocks, wires, run.env);
+        D.simulate = (opts = {}) => api.simulate(D.ode(), Object.assign({ title: 'Block diagram — time simulation (saturation included)', plots: [D.sources.concat(D.scopes)] }, opts));
+        D.solve = (opts = {}) => C.integrate(D.ode(), opts);
+        return D;
+      },
       print(...a) { run.log.push({ kind: 'out', text: a.map(show).join(' ') }); },
       fmt,
     };
@@ -75,7 +82,7 @@
 
   function execute() {
     const code = $('code').value;
-    run = { specs: [], env: {}, analysis: null, extraSteps: [], extraBodes: [], sims: [], log: [], error: null };
+    run = { specs: [], env: {}, diagram: null, analysis: null, extraSteps: [], extraBodes: [], sims: [], log: [], error: null };
     C.setEnv({});
     const t0 = performance.now();
     try {
@@ -90,6 +97,7 @@
     renderParams();
     if (run.analysis) { try { computeAnalysis(run.analysis); } catch (e) { run.log.push({ kind: 'err', text: 'Analysis: ' + e.message }); run.analysis = null; } }
     render();
+    if (run.diagram || !run.error) ui.editor.setSpec(run.diagram); // keep the drawing while the script has an error
     const ex = findModel(ui.exId);
     if (ex && ex.mine) { if (code !== ex.code) updateMyModel(ex.id, { code }); }
     else if (ex && code.trim() !== ex.code.trim()) localStorage.setItem(LS.code(ui.exId), code); else localStorage.removeItem(LS.code(ui.exId));
@@ -415,7 +423,7 @@
     const sel = $('exSelect');
     fillSelect();
     sel.addEventListener('change', () => { if (sel.value === '__new') { sel.value = ui.exId; openNewModel(); } else loadExample(sel.value); });
-    initEditorPrefs(); initBig(); initNewModel(); initMyBar(); initTabs();
+    initEditorPrefs(); initBig(); initNewModel(); initMyBar(); initDiagram(); initTabs();
     const code = $('code');
     code.addEventListener('input', () => { updateGutter(); if (!(findModel(ui.exId) || {}).mine) $('edited').style.display = 'inline'; if ($('chkAuto').checked) scheduleRun(700); });
     code.addEventListener('scroll', () => ($('gutter').scrollTop = code.scrollTop));
@@ -446,10 +454,40 @@
     const qEx = new URLSearchParams(location.search).get('ex');
     loadExample(qEx || localStorage.getItem(LS.ex) || EXAMPLES[0].id);
   }
+  // ---------------- Diagram tab: two-way sync with the diagram( … ) call in the script ----------------
+  const DIAGRAM_SNIPPET = `
+// ---- block diagram: edit it in the Diagram tab, or here (both stay in sync) ----
+const D = diagram({
+  r: { type: 'step', at: 0, size: 1, pos: [60, 80] },
+  e: { type: 'sum', signs: '+-', pos: [160, 80] },
+  C: { type: 'pid', Kp: 2, Ki: 1, Kd: 0, Tf: 0.01, pos: [270, 80] },
+  G: { type: 'tf', expr: '1/(s*(s+1))', pos: [410, 80] },
+  y: { type: 'scope', pos: [540, 80] },
+}, ['r>e.1', 'e>C', 'C>G', 'G>y', 'G>e.2']);
+analyze(D.loop(), { stepSys: D.tf('r', 'y'), stepLabel: 'r → y', stepMetrics: 'tracking' });
+D.simulate({ T: 15 });
+`;
+  function setCode(text) {
+    const code = $('code'), st = code.scrollTop;
+    code.value = text; code.scrollTop = st; updateGutter();
+    if (!(findModel(ui.exId) || {}).mine) $('edited').style.display = 'inline';
+    execute();
+  }
+  function initDiagram() {
+    ui.editor = new Diagram.Editor($('diagram'), {
+      onChange(callText) {
+        const code = $('code').value, span = Diagram.findCall(code);
+        if (span) setCode(code.slice(0, span[0]) + callText + code.slice(span[1]));
+      },
+      onAdd() { setCode($('code').value.replace(/\s*$/, '\n') + DIAGRAM_SNIPPET); },
+    });
+  }
+
   // left top panel: Model / Lesson tabs, remembered
   function setTab(t) {
     document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
-    $('model').hidden = t !== 'model'; $('lesson').hidden = t !== 'lesson';
+    $('model').hidden = t !== 'model'; $('lesson').hidden = t !== 'lesson'; $('diagram').hidden = t !== 'diagram';
+    if (t === 'diagram' && ui.editor.blocks) ui.editor.fit();
     localStorage.setItem('clab.tab', t);
   }
   function initTabs() {
@@ -520,6 +558,8 @@ Built-in functions (no imports; Math functions like sqrt, sin, exp, PI are globa
   g.spring(x1, y1, x2, y2, o), g.damper(x1, y1, x2, y2, o), g.arrow(x1, y1, x2, y2, o), g.ground(x1, x2, y, o), g.wall(x, y1, y2, o),
   g.text(x, y, 'str', o); o = { color, fill, width, dash }. Add an animation whenever the system is physical.
 - linearize(sys, { input: 'F', output: 'pos' })  -> ss at the operating point; then analyze it.
+- Block diagram (alternative to writing equations): const D = diagram({ r: { type: 'step' }, e: { type: 'sum', signs: '+-' }, C: { type: 'pid', Kp: 'Kp', Ki: 'Ki' }, G: { type: 'tf', expr: '1/(s*(s+1))' }, y: { type: 'scope' } }, ['r>e.1', 'e>C', 'C>G', 'G>y', 'G>e.2']);
+  Block types: step{at,size}, sine{amp,w}, sum{signs}, gain{k}, tf{expr}, integrator{k}, pid{Kp,Ki,Kd,Tf}, delay{T}, sat{lo,hi}, scope. Then analyze(D.loop(), { stepSys: D.tf('r', 'y') }) and D.simulate({ T: 10 }).
 - const K = place(A, B, [p1, p2, ...])  state feedback poles.   print(...)  writes to the console.
 Comment every equation line with what it is (one short phrase).
 
@@ -540,7 +580,8 @@ My system: <describe your system and controller here>`;
     });
     $('nmCreate').addEventListener('click', () => {
       const from = document.querySelector('input[name=nmFrom]:checked').value;
-      let code = from === 'current' ? $('code').value : from === 'paste' ? $('nmPaste').value : EXAMPLES.find((e) => e.id === 'l7_blank').code;
+      let code = from === 'current' ? $('code').value : from === 'paste' ? $('nmPaste').value : from === 'diagram' ? '// MY BLOCK DIAGRAM — build it in the Diagram tab (top left). Values can be numbers or params() names.' + DIAGRAM_SNIPPET : EXAMPLES.find((e) => e.id === 'l7_blank').code;
+      if (from === 'diagram') setTimeout(() => setTab('diagram'), 0);
       code = code.replace(/^\s*```[a-z]*\s*\n/i, '').replace(/\n```\s*$/, ''); // strip markdown fences an AI may add
       if (from === 'paste' && !code.trim()) { $('nmPaste').focus(); return; }
       $('newModel').classList.remove('show');

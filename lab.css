@@ -21,7 +21,10 @@ select { font: inherit; padding: 5px 8px; border-radius: 6px; border: 1px solid 
 .left { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; }
 .right { overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding-right: 4px; }
 
-.topcard { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 0 14px; flex-shrink: 0; }
+.topcard { padding: 0 14px; flex-shrink: 0; }
+.tophead .xbtn { margin-left: 0; }
+.card.big .tabpane { max-height: none; }
+.card.big .dgsvg { height: calc(100vh - 230px); }
 .tophead { display: flex; align-items: center; gap: 8px; padding: 9px 0; }
 .tophead b { font-size: 14px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tophead .seg { margin-left: 0; }
@@ -146,3 +149,33 @@ body.has-big::after { content: ''; position: fixed; inset: 0; background: rgba(1
 .aihelp { margin: 10px 0; } .aihelp summary { cursor: pointer; font-weight: 600; color: var(--blue); }
 .aihelp ol { margin: 6px 0; padding-left: 20px; }
 .row-end { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+/* block diagram editor */
+#diagram { max-height: none; }
+.dg-pal { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 6px; }
+.dg-pal button { font: 12px system-ui, sans-serif; border: 1px solid var(--line); background: #f8fafc; border-radius: 5px; padding: 2px 8px; cursor: pointer; }
+.dg-pal button:hover { border-color: var(--blue); color: var(--blue); background: #eff6ff; }
+.dgsvg { width: 100%; height: 300px; display: block; border: 1px solid var(--line); border-radius: 8px; outline: none; user-select: none; touch-action: none;
+  background: #fff radial-gradient(circle, #e5e7eb 1px, transparent 1px) 0 0 / 20px 20px; }
+.dgsvg:focus { border-color: #93c5fd; }
+.dgsvg .blk { fill: #eff6ff; stroke: #2563eb; stroke-width: 1.4; cursor: move; }
+.dgsvg .blk.src { fill: #f0fdf4; stroke: #16a34a; }
+.dgsvg .blk.on { stroke-width: 2.6; stroke: #f59e0b; }
+.dgsvg text { font: 12px system-ui, sans-serif; fill: #111827; pointer-events: none; }
+.dgsvg text.mono { font: 12.5px Cambria, 'Times New Roman', serif; } .dgsvg text.b { font-weight: 700; }
+.dgsvg text.nm { font-size: 11px; fill: #64748b; } .dgsvg text.sg { font: 700 12px system-ui; fill: #334155; }
+.dgsvg .ico { fill: none; stroke: #1e3a8a; stroke-width: 1.8; pointer-events: none; } .dgsvg .ico2 { fill: none; stroke: #22c55e; stroke-width: 1.5; pointer-events: none; }
+.dgsvg .scr { fill: #0f172a; pointer-events: none; }
+.dgsvg .pin { fill: #fff; stroke: #64748b; stroke-width: 1.2; }
+.dgsvg .pout { fill: #2563eb; stroke: #fff; stroke-width: 1.5; cursor: crosshair; } .dgsvg .pout:hover { r: 7; }
+.dgsvg .wire { fill: none; stroke: #334155; stroke-width: 1.5; pointer-events: none; } .dgsvg .wire.on { stroke: #f59e0b; stroke-width: 2.4; }
+.dgsvg .hit { fill: none; stroke: transparent; stroke-width: 10; cursor: pointer; }
+.dgsvg .dg-temp { fill: none; stroke: #2563eb; stroke-width: 1.5; stroke-dasharray: 4 3; pointer-events: none; }
+.dg-props { padding: 8px 0 2px; font-size: 12.5px; min-height: 34px; }
+.dg-ph { margin-bottom: 4px; }
+.dg-fields { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.dg-fields label { font: 600 12px Consolas, monospace; display: flex; align-items: center; gap: 4px; }
+.dg-fields input { width: 80px; font: 12px Consolas, monospace; padding: 2px 5px; border: 1px solid var(--line); border-radius: 4px; }
+.dg-fields input.wide { width: 200px; }
+.btn2.danger:hover { border-color: var(--bad); color: var(--bad); }
+.dg-empty { padding: 20px; text-align: center; color: var(--muted); }

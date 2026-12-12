@@ -8,13 +8,14 @@ each equation and parameter, not hand-tune.
 
 - `index.html`, `lab.css` — page and style
 - `js/control.js` — math core (tf, ss, roots, margins, step, root locus, ODE RK4, linearize, place). Node-testable: `require('./js/control.js')`
+- `js/diagram.js` — block diagrams: `diagram()` → state space (`D.loop`, `D.tf`), simulation, and the SVG editor in the Diagram tab
 - `js/plot.js` — canvas plots · `js/anim.js` — animation player · `js/app.js` — runs scripts, sliders, panels
 - `js/examples.js` — **the lessons**. Adding a model = adding one object to `EXAMPLES`
 - `block-sandbox/` — Gemini's older block-diagram version (parallel gensets, AVR). Reference only
 
 ## When the user says "add a model / lesson for X"
 
-Append an object to `EXAMPLES` in `js/examples.js` (before the `l7_blank` template; renumber the template title to stay last):
+Append an object to `EXAMPLES` in `js/examples.js` (before the `l7_blank` template; renumber the template title to stay last). For block-diagram lessons use `diagram({...}, [wires])`, see `l9_diagram` and `js/diagram.js`:
 
 ```js
 { id: 'l10_short_name', title: 'N · Plain title', lesson: `HTML`, code: `script` }
