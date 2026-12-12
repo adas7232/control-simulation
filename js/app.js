@@ -3,7 +3,21 @@
   'use strict';
   const C = window.Ctl, fmt = C.fmt, $ = (id) => document.getElementById(id);
   const COL = { main: '#2563eb', pin: '#9ca3af', gc: '#16a34a', pc: '#dc2626', ol: '#6b7280', extra: ['#d97706', '#7c3aed', '#0891b2', '#db2777', '#65a30d'] };
-  const LS = { ex: 'clab.example', code: (id) => 'clab2.code.' + id, par: (id) => 'clab.params.' + id };
+  const LS = { ex: 'clab.example', code: (id) => 'clab2.code.' + id, par: (id) => 'clab.params.' + id, my: 'clab.my.models', fs: 'clab.ed.font', theme: 'clab.ed.theme' };
+
+  // ---------------- my models (user library, kept in this browser) ----------------
+  function myModels() { try { return JSON.parse(localStorage.getItem(LS.my) || '[]'); } catch (e) { return []; } }
+  function saveMyModels(list) { localStorage.setItem(LS.my, JSON.stringify(list)); }
+  function findModel(id) {
+    const ex = EXAMPLES.find((e) => e.id === id); if (ex) return ex;
+    const m = myModels().find((e) => e.id === id); return m ? Object.assign({ mine: true }, m) : null;
+  }
+  function updateMyModel(id, patch) { const list = myModels(), m = list.find((e) => e.id === id); if (m) { Object.assign(m, patch); saveMyModels(list); } }
+  function addMyModel(title, code, notes) {
+    const list = myModels(), id = 'my_' + Date.now().toString(36);
+    list.push({ id, title: title || 'My model ' + (list.length + 1), code, notes: notes || '' }); saveMyModels(list);
+    fillSelect(); loadExample(id);
+  }
 
   // ---------------- state ----------------
   const ui = { exId: null, values: {}, specSig: '', pzMode: 'locus', pinned: null, last: null, timer: null, raf: 0 };
@@ -76,8 +90,9 @@
     renderParams();
     if (run.analysis) { try { computeAnalysis(run.analysis); } catch (e) { run.log.push({ kind: 'err', text: 'Analysis: ' + e.message }); run.analysis = null; } }
     render();
-    const ex = EXAMPLES.find((e) => e.id === ui.exId);
-    if (ex && code.trim() !== ex.code.trim()) localStorage.setItem(LS.code(ui.exId), code); else localStorage.removeItem(LS.code(ui.exId));
+    const ex = findModel(ui.exId);
+    if (ex && ex.mine) { if (code !== ex.code) updateMyModel(ex.id, { code }); }
+    else if (ex && code.trim() !== ex.code.trim()) localStorage.setItem(LS.code(ui.exId), code); else localStorage.removeItem(LS.code(ui.exId));
     localStorage.setItem(LS.par(ui.exId), JSON.stringify(ui.values));
   }
   function scheduleRun(delay) {
@@ -315,7 +330,8 @@
       const r = sim.r, keys = Object.keys(r).filter((k) => k !== 't' && k !== 'blewUp' && Array.isArray(r[k]));
       const groups = sim.opts.plots || keys.map((k) => [k]);
       const card = document.createElement('div'); card.className = 'card sim';
-      card.innerHTML = `<div class="card-h">${esc(sim.opts.title || 'Simulation ' + (si + 1))} <span class="sub">nonlinear ODE, RK4, T = ${fmt(sim.opts.T || 10)} s${r.blewUp ? ' — <b class="bad-t">blew up at t = ' + fmt(r.blewUp) + ' s</b>' : ''}</span></div>`;
+      card.innerHTML = `<div class="card-h">${esc(sim.opts.title || 'Simulation ' + (si + 1))} <span class="sub">nonlinear ODE, RK4, T = ${fmt(sim.opts.T || 10)} s${r.blewUp ? ' — <b class="bad-t">blew up at t = ' + fmt(r.blewUp) + ' s</b>' : ''}</span><button class="xbtn" title="Full screen (Esc to close)">⛶</button></div>`;
+      card.dataset.big = 'sim' + si; if (ui.big === card.dataset.big) card.classList.add('big');
       if (sim.opts.animate) {
         const a = document.createElement('div'); a.className = 'anim'; card.appendChild(a);
         const mem = ui.animMem[si] || (ui.animMem[si] = {});
@@ -343,6 +359,7 @@
         pl.set({ series: grp.filter((k) => r[k]).map((k, i) => ({ x: r.t, y: r[k], label: k, color: i === 0 ? COL.main : COL.extra[(i - 1) % 5] })) });
       });
     });
+    if (ui.big && ui.big.startsWith('sim') && !document.querySelector('.card.big')) setBig(null);
   }
 
   // ---------------- params UI ----------------
@@ -366,14 +383,22 @@
   }
 
   // ---------------- examples / editor ----------------
+  function myLessonHtml(m) {
+    const head = /^\s*\/\*([\s\S]*?)\*\//.exec(m.code);
+    return `<p class="mine-tag"><b>Your model</b>, saved in this browser only. <b>Save</b> downloads a backup file.</p>` +
+      (m.notes ? `<p>${esc(m.notes)}</p>` : '') +
+      (head ? `<div class="math">${esc(head[1].replace(/^[ \t]*\* ?/gm, '').trim())}</div>` : '<p class="hint">Tip: a <code>/* … */</code> comment at the top of the script is shown here as the model notes (equations, parameters).</p>') +
+      `<div class="mybar"><button data-act="rename">Rename</button><button data-act="notes">Edit description</button><button data-act="dup">Duplicate</button><button data-act="delete" class="danger">Delete</button></div>`;
+  }
   function loadExample(id, fresh) {
-    const ex = EXAMPLES.find((e) => e.id === id) || EXAMPLES[0];
+    const ex = findModel(id) || EXAMPLES[0];
     ui.exId = ex.id; localStorage.setItem(LS.ex, ex.id);
     $('exSelect').value = ex.id;
-    $('lesson').innerHTML = ex.lesson;
+    $('lesson').innerHTML = ex.mine ? myLessonHtml(ex) : ex.lesson;
     $('lessonTitle').textContent = ex.title;
-    const saved = !fresh && localStorage.getItem(LS.code(ex.id));
-    $('code').value = saved || ex.code.trim() + '\n';
+    $('btnReset').style.display = ex.mine ? 'none' : '';
+    const saved = !fresh && !ex.mine && localStorage.getItem(LS.code(ex.id));
+    $('code').value = ex.mine ? ex.code : saved || ex.code.trim() + '\n';
     $('edited').style.display = saved && saved.trim() !== ex.code.trim() ? 'inline' : 'none';
     try { ui.values = (!fresh && JSON.parse(localStorage.getItem(LS.par(ex.id)) || '{}')) || {}; } catch (e) { ui.values = {}; }
     ui.specSig = ''; ui.pinned = null; ui.animMem = {}; $('btnPin').textContent = '📌 Pin';
@@ -388,10 +413,11 @@
   function init() {
     Object.keys(localStorage).filter((k) => k.startsWith('clab.code.')).forEach((k) => localStorage.removeItem(k)); // old format
     const sel = $('exSelect');
-    EXAMPLES.forEach((e) => { const o = document.createElement('option'); o.value = e.id; o.textContent = e.title; sel.appendChild(o); });
-    sel.addEventListener('change', () => loadExample(sel.value));
+    fillSelect();
+    sel.addEventListener('change', () => { if (sel.value === '__new') { sel.value = ui.exId; openNewModel(); } else loadExample(sel.value); });
+    initEditorPrefs(); initBig(); initNewModel(); initMyBar();
     const code = $('code');
-    code.addEventListener('input', () => { updateGutter(); $('edited').style.display = 'inline'; if ($('chkAuto').checked) scheduleRun(700); });
+    code.addEventListener('input', () => { updateGutter(); if (!(findModel(ui.exId) || {}).mine) $('edited').style.display = 'inline'; if ($('chkAuto').checked) scheduleRun(700); });
     code.addEventListener('scroll', () => ($('gutter').scrollTop = code.scrollTop));
     code.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); execute(); return; }
@@ -411,12 +437,118 @@
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = ui.exId + '.js'; a.click();
     });
     $('btnOpen').addEventListener('click', () => $('fileOpen').click());
-    $('fileOpen').addEventListener('change', (e) => { const f = e.target.files[0]; if (!f) return; f.text().then((t) => { code.value = t; updateGutter(); execute(); }); e.target.value = ''; });
+    $('fileOpen').addEventListener('change', (e) => { const f = e.target.files[0]; if (!f) return; f.text().then((t) => addMyModel(f.name.replace(/\.(js|txt)$/i, '').replace(/[_-]+/g, ' '), t)); e.target.value = ''; });
     $('btnHelp').addEventListener('click', () => $('help').classList.add('show'));
-    $('help').addEventListener('click', (e) => { if (e.target.id === 'help' || e.target.classList.contains('close')) $('help').classList.remove('show'); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('help').classList.remove('show'); });
+    document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (e) => {
+      if (e.target === m || e.target.classList.contains('close') || e.target.classList.contains('cancel')) m.classList.remove('show');
+    }));
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { document.querySelectorAll('.modal.show').forEach((m) => m.classList.remove('show')); setBig(null); } });
     const qEx = new URLSearchParams(location.search).get('ex');
     loadExample(qEx || localStorage.getItem(LS.ex) || EXAMPLES[0].id);
   }
+  function fillSelect() {
+    const sel = $('exSelect'); sel.innerHTML = '';
+    const group = (label, list) => { const g = document.createElement('optgroup'); g.label = label; list.forEach((e) => { const o = document.createElement('option'); o.value = e.id; o.textContent = e.title; g.appendChild(o); }); sel.appendChild(g); };
+    group('Lessons', EXAMPLES);
+    const mine = myModels(); if (mine.length) group('My models (this browser)', mine);
+    const o = document.createElement('option'); o.value = '__new'; o.textContent = '＋ New model…'; sel.appendChild(o);
+    if (ui.exId) sel.value = ui.exId;
+  }
+
+  // editor: font size and light/dark, remembered
+  function initEditorPrefs() {
+    let fs = +localStorage.getItem(LS.fs) || 14;
+    const apply = () => { fs = Math.min(24, Math.max(10, fs)); $('editor').style.setProperty('--edfs', fs + 'px'); $('fsVal').textContent = fs + 'px'; localStorage.setItem(LS.fs, fs); };
+    $('fsUp').addEventListener('click', () => { fs++; apply(); });
+    $('fsDown').addEventListener('click', () => { fs--; apply(); });
+    const theme = (t) => { $('editor').classList.toggle('dark', t === 'dark'); $('edTheme').textContent = t === 'dark' ? 'Light' : 'Dark'; localStorage.setItem(LS.theme, t); };
+    $('edTheme').addEventListener('click', () => theme($('editor').classList.contains('dark') ? 'light' : 'dark'));
+    apply(); theme(localStorage.getItem(LS.theme) || 'light');
+  }
+
+  // full-screen panels (⛶) and enlarged block diagrams
+  function setBig(card) {
+    document.querySelectorAll('.card.big').forEach((c) => { if (c !== card) c.classList.remove('big'); });
+    if (card) card.classList.toggle('big');
+    const b = document.querySelector('.card.big');
+    ui.big = b ? b.dataset.big || 'fixed' : null;
+    document.body.classList.toggle('has-big', !!b);
+    document.querySelectorAll('.xbtn').forEach((x) => (x.textContent = x.closest('.card.big') ? '✕' : '⛶'));
+  }
+  function initBig() {
+    document.addEventListener('click', (e) => { const x = e.target.closest('.xbtn'); if (x) setBig(x.closest('.card')); });
+    $('lesson').addEventListener('click', (e) => {
+      const svg = e.target.closest('svg'); if (!svg) return;
+      $('figBody').innerHTML = ''; const c = svg.cloneNode(true); c.removeAttribute('width'); $('figBody').appendChild(c);
+      $('figModal').classList.add('show');
+    });
+  }
+
+  // ＋ New model dialog
+  const AI_PROMPT = `Write a model script for ControlLab, a browser lab for control engineering. Reply with ONE plain JavaScript script and nothing else (no HTML, no imports, no markdown fences).
+
+Start the script with a /* ... */ comment that explains: what the system is and why it matters, its differential equations (plain Unicode, e.g. ẋ, θ̈, ²), and a list of parameters (symbol, meaning, unit, typical value). End the comment with 4 "Try:" exercises that ask the user to predict first.
+
+Built-in functions (no imports; Math functions like sqrt, sin, exp, PI are global):
+- const { K, m } = params({ K: [default, min, max, 'meaning (unit)'], ... })  -> sliders. Declare EVERY physical parameter and gain this way.
+- tf("K/(tau*s+1)")  transfer function as text using param names;  tf([num], [den])  coefficients, highest power first.
+- ss(A, B, C, D)  one input, one output; B is a column like [0, 1], C a row like [1, 0].
+- pid(Kp, Ki, Kd, Tf), pade(T, n), series(a, b), parallel(a, b), feedback(G, H), G.mul(H), G.add(H), minreal(G), poles(G), dcgain(G).
+- analyze(L)  L = controller x plant OPEN loop -> margins, Bode, Nyquist, root locus, closed-loop step.
+  analyze(G, { loop: false })  for a system without feedback.
+  Options: { stepSys: T2, stepLabel: '...', stepMetrics: 'tracking' | 'disturbance' } to show another step response.
+- Nonlinear ODEs:
+  const sys = ode({ states: { x: 0, v: 0 }, inputs: { F: stepAt(1, 0, 5) },
+                    f: (t, x, u) => ({ x: x.v, v: (u.F - k * x.x) / m }),
+                    outputs: (t, x, u) => ({ pos: x.x }) });
+  simulate(sys, { T: 10, dt: 0.001, title: '...', plots: [['pos'], ['v'], { x: 'pos', y: 'v' }],
+                  animate: { world: [xmin, xmax, ymin, ymax], draw: (g, s, t) => { ... } } });
+  stepAt(t0, before, after) makes a step input. world may also be (s, t) => [...] to follow a moving object.
+  Drawing in world units, y up: g.line(x1, y1, x2, y2, o), g.rect(x, y, w, h, o), g.circle(x, y, r, o), g.poly([[x, y], ...], o),
+  g.spring(x1, y1, x2, y2, o), g.damper(x1, y1, x2, y2, o), g.arrow(x1, y1, x2, y2, o), g.ground(x1, x2, y, o), g.wall(x, y1, y2, o),
+  g.text(x, y, 'str', o); o = { color, fill, width, dash }. Add an animation whenever the system is physical.
+- linearize(sys, { input: 'F', output: 'pos' })  -> ss at the operating point; then analyze it.
+- const K = place(A, B, [p1, p2, ...])  state feedback poles.   print(...)  writes to the console.
+Comment every equation line with what it is (one short phrase).
+
+My system: <describe your system and controller here>`;
+  function openNewModel() {
+    $('nmName').value = ''; $('nmNotes').value = ''; $('nmPaste').value = '';
+    document.querySelector('input[name=nmFrom][value=blank]').checked = true;
+    $('newModel').classList.add('show'); $('nmName').focus();
+  }
+  function initNewModel() {
+    $('aiPrompt').value = AI_PROMPT;
+    $('btnNew').addEventListener('click', openNewModel);
+    $('nmPaste').addEventListener('input', () => { document.querySelector('input[name=nmFrom][value=paste]').checked = true; });
+    $('btnCopyPrompt').addEventListener('click', () => {
+      const ta = $('aiPrompt'), done = () => { $('btnCopyPrompt').textContent = 'Copied ✓'; setTimeout(() => ($('btnCopyPrompt').textContent = 'Copy prompt'), 1500); };
+      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(ta.value).then(done, () => { ta.select(); document.execCommand('copy'); done(); });
+      else { ta.select(); document.execCommand('copy'); done(); }
+    });
+    $('nmCreate').addEventListener('click', () => {
+      const from = document.querySelector('input[name=nmFrom]:checked').value;
+      let code = from === 'current' ? $('code').value : from === 'paste' ? $('nmPaste').value : EXAMPLES.find((e) => e.id === 'l7_blank').code;
+      code = code.replace(/^\s*```[a-z]*\s*\n/i, '').replace(/\n```\s*$/, ''); // strip markdown fences an AI may add
+      if (from === 'paste' && !code.trim()) { $('nmPaste').focus(); return; }
+      $('newModel').classList.remove('show');
+      addMyModel($('nmName').value.trim(), code.trim() + '\n', $('nmNotes').value.trim());
+    });
+  }
+  function initMyBar() {
+    $('lesson').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-act]'); if (!b) return;
+      const m = findModel(ui.exId); if (!m || !m.mine) return;
+      const act = b.dataset.act;
+      if (act === 'rename') { const t = prompt('New name for this model:', m.title); if (t && t.trim()) { updateMyModel(m.id, { title: t.trim() }); fillSelect(); $('lessonTitle').textContent = t.trim(); } }
+      if (act === 'notes') { const t = prompt('Short description of this model:', m.notes || ''); if (t !== null) { updateMyModel(m.id, { notes: t.trim() }); $('lesson').innerHTML = myLessonHtml(findModel(m.id)); } }
+      if (act === 'dup') addMyModel(m.title + ' (copy)', $('code').value, m.notes);
+      if (act === 'delete' && confirm('Delete "' + m.title + '" from My models? This cannot be undone (use Save first if you want a backup file).')) {
+        saveMyModels(myModels().filter((e) => e.id !== m.id)); localStorage.removeItem(LS.par(m.id));
+        fillSelect(); loadExample(EXAMPLES[0].id);
+      }
+    });
+  }
+
   init();
 })();

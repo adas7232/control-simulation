@@ -549,7 +549,7 @@ analyze(Lin, { stepSys: Txr, stepLabel: 'cart position after a 1 m reference ste
 <tr><td>state-space matrices</td><td><code>ss(A, B, C, D)</code></td></tr>
 <tr><td>nonlinear differential equations</td><td><code>ode({...})</code> → <code>simulate()</code>, and <code>linearize()</code> to get a transfer function</td></tr></table>
 <p>Then <code>analyze(L)</code> with L = controller × plant. Open <b>API help</b> for the full list.</p>
-<p><b>Faster:</b> ask Claude Code in this folder — <i>"add a lesson for a buck converter voltage loop"</i> — and it will write the equations, explanation and script as a new lesson.</p>`,
+<p><b>Faster:</b> ask an AI to generate a model to add here. Press <b>＋ New model</b>, copy the ready prompt into any AI chat, describe your system (e.g. <i>"buck converter voltage loop"</i>), paste back the script it writes, and it appears under <b>My models</b> in the list.</p>`,
       code: `// YOUR MODEL — edit freely. Ctrl+Enter runs; auto-run is on.
 
 const { K } = params({ K: [1, 0, 10, 'loop gain'] });

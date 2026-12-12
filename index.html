@@ -9,14 +9,15 @@
 <body>
 <header class="top">
   <div class="brand"><span class="mark">1/s</span><div><b>ControlLab</b><small>write the model → see every view at once</small></div></div>
-  <label class="exl">Lesson <select id="exSelect"></select></label>
+  <label class="exl">Model <select id="exSelect"></select></label>
+  <button id="btnNew" class="btn" title="Add your own model to the list (saved in this browser)">＋ New model</button>
   <span id="edited" class="edited" title="You changed this example. Reset restores the original.">edited</span>
   <button id="btnRun" class="btn primary" title="Ctrl+Enter">▶ Run</button>
   <label class="chk" title="Re-run while you type"><input id="chkAuto" type="checkbox" checked> auto-run</label>
   <button id="btnPin" class="btn" title="Freeze the current result as a grey dashed reference, then change something and compare">📌 Pin</button>
   <span class="sp"></span>
-  <button id="btnSave" class="btn ghost" title="Download this script as a .js file">Save</button>
-  <button id="btnOpen" class="btn ghost" title="Load a .js script">Open</button>
+  <button id="btnSave" class="btn ghost" title="Download this script as a .js file (backup or share)">Save</button>
+  <button id="btnOpen" class="btn ghost" title="Load a .js script file as a new model in My models">Open</button>
   <input id="fileOpen" type="file" accept=".js,.txt" hidden>
   <button id="btnReset" class="btn ghost">Reset lesson</button>
   <button id="btnHelp" class="btn ghost">API help</button>
@@ -29,7 +30,8 @@
       <summary><span id="lessonTitle"></span></summary>
       <div id="lesson"></div>
     </details>
-    <div class="editor"><pre id="gutter" class="gutter"></pre><textarea id="code" spellcheck="false" wrap="off"></textarea></div>
+    <div class="edbar"><b>Script</b> Font <button id="fsDown" class="mini" title="Smaller text">A−</button><span id="fsVal"></span><button id="fsUp" class="mini" title="Larger text">A+</button><button id="edTheme" class="mini" title="Switch editor between light and dark">Dark</button></div>
+    <div class="editor" id="editor"><pre id="gutter" class="gutter"></pre><textarea id="code" spellcheck="false" wrap="off"></textarea></div>
     <div class="params-card">
       <div class="ph">Parameters <small>from <code>params()</code> — drag and watch every plot update</small></div>
       <div id="params" class="params"></div>
@@ -41,23 +43,23 @@
     <div id="metrics" class="metrics"></div>
     <div class="grid">
       <div class="card">
-        <div class="card-h">Step response <span class="sub" id="stepSub"></span></div>
+        <div class="card-h">Step response <span class="sub" id="stepSub"></span> <button class="xbtn" title="Full screen (Esc to close)">⛶</button></div>
         <div class="plot" id="pStep"></div>
         <div class="note" id="stepNote"></div>
       </div>
       <div class="card">
-        <div class="card-h">Bode <span class="sub only-loop">open loop L(jω) — green: phase margin, red: gain margin</span></div>
+        <div class="card-h">Bode <span class="sub only-loop">open loop L(jω) — green: phase margin, red: gain margin</span> <button class="xbtn" title="Full screen (Esc to close)">⛶</button></div>
         <div class="plot half" id="pMag"></div>
         <div class="plot half" id="pPh"></div>
       </div>
       <div class="card">
-        <div class="card-h">Nyquist <span class="sub">L(jω) in the complex plane — stay away from −1</span></div>
+        <div class="card-h">Nyquist <span class="sub">L(jω) in the complex plane — stay away from −1</span> <button class="xbtn" title="Full screen (Esc to close)">⛶</button></div>
         <div class="plot" id="pNyq"></div>
         <div class="note" id="nyqNote"></div>
       </div>
       <div class="card">
         <div class="card-h">s-plane
-          <span class="seg"><button id="btnLocus" class="on">Root locus</button><button id="btnPZ">Poles &amp; zeros</button></span>
+          <span class="seg"><button id="btnLocus" class="on">Root locus</button><button id="btnPZ">Poles &amp; zeros</button></span> <button class="xbtn" title="Full screen (Esc to close)">⛶</button>
         </div>
         <div class="plot" id="pPZ"></div>
         <div class="note" id="pzNote"></div>
@@ -103,10 +105,33 @@
     <tr><td><code>linearize(sys, {input:'u', output:'w', x0:{…}, u0:{…}})</code></td><td>Numerical Jacobian at an operating point → <code>ss(A,B,C,D)</code>. This is the bridge from your nonlinear ODEs to Bode / Nyquist.</td></tr>
   </table>
   <h3>Plots</h3>
-  <p>Hover any plot for values. Scroll to zoom, drag to pan (Nyquist, s-plane), double-click to reset. <b>📌 Pin</b> freezes the current curves in grey so you can change a gain and compare.</p>
-  <h3>Getting new models</h3>
-  <p>Ask Claude Code in this folder, e.g. <i>"add a lesson for a DC motor speed loop"</i>. It writes the lesson and script into <code>js/examples.js</code>; reload the page.</p>
+  <p>Hover any plot for values. Scroll or use the <b>+ −</b> buttons (bottom-right of a plot) to zoom, drag to pan (Nyquist, s-plane), <b>⟲</b> or double-click to reset. <b>⛶</b> opens a panel full screen; click a block diagram to enlarge it. <b>📌 Pin</b> freezes the current curves in grey so you can change a gain and compare.</p>
+  <h3>Adding your own models</h3>
+  <p><b>＋ New model</b> adds a model to <b>My models</b> in the list. Start from the template, from the current script, or from a script an AI wrote: the dialog has a ready prompt to copy into any AI chat. Your models are saved in this browser; use <b>Save</b> to download a backup and <b>Open</b> to load a <code>.js</code> file as a new model.</p>
 </div></div>
+
+<div id="newModel" class="modal"><div class="sheet small">
+  <button class="close btn ghost">✕</button>
+  <h2>New model</h2>
+  <label class="fld">Name <input id="nmName" type="text" placeholder="e.g. DC motor speed loop"></label>
+  <label class="fld">What is it? <small>(optional, shown above the script)</small> <input id="nmNotes" type="text" placeholder="e.g. PI speed control of a 1 kW DC motor"></label>
+  <div class="fld">Start from
+    <label><input type="radio" name="nmFrom" value="blank" checked> the empty template</label>
+    <label><input type="radio" name="nmFrom" value="current"> a copy of the current script</label>
+    <label><input type="radio" name="nmFrom" value="paste"> a script from an AI (paste it below)</label>
+  </div>
+  <textarea id="nmPaste" spellcheck="false" placeholder="Paste the script the AI wrote here"></textarea>
+  <details class="aihelp" open><summary>Ask an AI to generate the model</summary>
+    <ol><li>Copy this prompt into any AI chat (ChatGPT, Claude, Gemini …).</li>
+      <li>Replace the last line with your system, e.g. <i>"DC motor speed loop with a PI controller"</i>.</li>
+      <li>Paste the script it writes in the box above and press <b>Create</b>.</li></ol>
+    <textarea id="aiPrompt" readonly spellcheck="false"></textarea>
+    <button id="btnCopyPrompt" class="btn2">Copy prompt</button>
+  </details>
+  <div class="row-end"><button class="btn2 cancel">Cancel</button><button id="nmCreate" class="btn primary">Create</button></div>
+</div></div>
+
+<div id="figModal" class="modal"><div class="sheet figsheet"><button class="close btn ghost">✕</button><div id="figBody"></div></div></div>
 
 <script src="js/control.js"></script>
 <script src="js/plot.js"></script>

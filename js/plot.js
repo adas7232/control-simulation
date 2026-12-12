@@ -35,6 +35,13 @@
         this.c.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
         this.c.addEventListener('dblclick', () => { this.userView = null; this.draw(); });
         this.c.addEventListener('mousedown', (e) => this.onDown(e));
+        const bar = document.createElement('div'); bar.className = 'zbar';
+        bar.innerHTML = '<button data-z="in" title="Zoom in (or scroll)">+</button><button data-z="out" title="Zoom out">−</button><button data-z="reset" title="Reset view (or double-click)">⟲</button>';
+        bar.addEventListener('click', (e) => {
+          const z = e.target.dataset && e.target.dataset.z; if (!z) return;
+          if (z === 'reset') { this.userView = null; this.draw(); } else this.zoomAt(z === 'in' ? 1 / 1.3 : 1.3, null, null, true);
+        });
+        el.appendChild(bar);
       }
     }
     set(data) { this.data = data || { series: [] }; this.draw(); }
@@ -228,11 +235,16 @@
     }
     onWheel(e) {
       e.preventDefault();
+      const rect = this.c.getBoundingClientRect();
+      this.zoomAt(e.deltaY > 0 ? 1.2 : 1 / 1.2, e.clientX - rect.left, e.clientY - rect.top, e.shiftKey);
+    }
+    // k < 1 zooms in. (mx, my) in canvas pixels, null = centre. bothAxes also zooms y on x-only plots.
+    zoomAt(k, mx, my, bothAxes) {
       const g = this.g; if (!g) return;
-      const rect = this.c.getBoundingClientRect(); const mx = e.clientX - rect.left, my = e.clientY - rect.top;
-      const k = e.deltaY > 0 ? 1.2 : 1 / 1.2, v = g.v;
+      const v = g.v;
+      if (mx == null) { mx = g.pad.l + g.pw / 2; my = g.pad.t + g.ph / 2; }
       const X = v.x0 + (mx - g.pad.l) / g.pw * (v.x1 - v.x0), Y = v.y1 - (my - g.pad.t) / g.ph * (v.y1 - v.y0);
-      const zy = this.o.zoom === 'xy';
+      const zy = this.o.zoom === 'xy' || bothAxes;
       this.userView = { x0: X - (X - v.x0) * k, x1: X + (v.x1 - X) * k, y0: zy ? Y - (Y - v.y0) * k : v.y0, y1: zy ? Y + (v.y1 - Y) * k : v.y1 };
       this.draw();
     }
